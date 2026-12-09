@@ -1,53 +1,51 @@
 package com.prince.reelcounter.ui.theme
 
-import android.app.Activity
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+private val ReelCounterDarkColorScheme = darkColorScheme(
+    primary = AccentIndigo,
+    onPrimary = OnAccentIndigo,
+    primaryContainer = AccentIndigoContainer,
+    onPrimaryContainer = OnAccentIndigoContainer,
+    secondary = AccentTeal,
+    onSecondary = OnAccentTeal,
+    secondaryContainer = AccentTealContainer,
+    onSecondaryContainer = OnAccentTealContainer,
+    tertiary = AccentRose,
+    onTertiary = OnAccentRose,
+    tertiaryContainer = AccentRoseContainer,
+    onTertiaryContainer = OnAccentRoseContainer,
+    background = ObsidianBackground,
+    onBackground = TextPrimary,
+    surface = ObsidianSurface,
+    onSurface = TextPrimary,
+    surfaceVariant = ObsidianSurfaceVariant,
+    onSurfaceVariant = TextSecondary,
+    surfaceContainerLow = ObsidianSurfaceContainerLow,
+    surfaceContainer = ObsidianSurfaceContainer,
+    surfaceContainerHigh = ObsidianSurfaceContainerHigh,
+    outline = ObsidianOutline,
+    outlineVariant = ObsidianOutlineVariant,
+    error = ErrorCoral,
+    onError = OnErrorCoral,
+    errorContainer = ErrorCoralContainer,
+    onErrorContainer = OnErrorCoralContainer
 )
 
 @Composable
 fun ReelCounterTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        dynamicDarkColorScheme(LocalContext.current)
+    } else {
+        ReelCounterDarkColorScheme
     }
 
     MaterialTheme(
