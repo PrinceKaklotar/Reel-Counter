@@ -2,7 +2,9 @@ package com.prince.reelcounter.di
 
 import android.content.Context
 import com.prince.reelcounter.data.local.AndroidSystemTimeChangeSource
+import com.prince.reelcounter.data.local.OnboardingPreferences
 import com.prince.reelcounter.data.local.ReelCounterDatabase
+import com.prince.reelcounter.data.local.SharedPreferencesOnboardingPreferences
 import com.prince.reelcounter.data.local.SystemTimeChangeSource
 import com.prince.reelcounter.data.repository.ReelEventRepository
 import com.prince.reelcounter.data.repository.RoomReelEventRepository
@@ -25,6 +27,7 @@ interface AppContainer {
     val reelEventRepository: ReelEventRepository
     val overlayController: OverlayController
     val accessibilityStatusController: AccessibilityStatusController
+    val onboardingPreferences: OnboardingPreferences
     val platformDetectors: Map<String, PlatformReelDetector>
 }
 
@@ -57,6 +60,10 @@ class DefaultAppContainer(
 
     override val accessibilityStatusController: AccessibilityStatusController by lazy {
         DefaultAccessibilityStatusController(applicationContext)
+    }
+
+    override val onboardingPreferences: OnboardingPreferences by lazy {
+        SharedPreferencesOnboardingPreferences(applicationContext)
     }
 
     override val platformDetectors: Map<String, PlatformReelDetector> by lazy {

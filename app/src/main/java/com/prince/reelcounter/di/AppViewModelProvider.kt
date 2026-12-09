@@ -8,6 +8,7 @@ import com.prince.reelcounter.ReelCounterApplication
 import com.prince.reelcounter.ui.screens.analytics.AnalyticsViewModel
 import com.prince.reelcounter.ui.screens.history.HistoryViewModel
 import com.prince.reelcounter.ui.screens.home.HomeViewModel
+import com.prince.reelcounter.ui.screens.onboarding.OnboardingViewModel
 import com.prince.reelcounter.ui.screens.settings.SettingsViewModel
 
 /**
@@ -28,6 +29,14 @@ object AppViewModelProvider {
             val container = reelCounterApplication().container
             SettingsViewModel(
                 reelEventRepository = container.reelEventRepository,
+                overlayController = container.overlayController,
+                accessibilityStatusController = container.accessibilityStatusController
+            )
+        }
+        initializer {
+            val container = reelCounterApplication().container
+            OnboardingViewModel(
+                onboardingPreferences = container.onboardingPreferences,
                 overlayController = container.overlayController,
                 accessibilityStatusController = container.accessibilityStatusController
             )

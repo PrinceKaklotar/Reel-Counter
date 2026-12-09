@@ -1,12 +1,8 @@
 package com.prince.reelcounter.ui.screens.settings
 
 import android.Manifest
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +41,7 @@ import com.prince.reelcounter.R
 import com.prince.reelcounter.ui.components.ResponsiveScreenContainer
 import com.prince.reelcounter.ui.components.SectionHeader
 import com.prince.reelcounter.ui.components.SurfaceCard
+import com.prince.reelcounter.ui.util.PermissionIntents
 
 /**
  * Settings screen displaying floating overlay controls, local privacy guarantees, and detector readiness.
@@ -139,7 +136,7 @@ fun SettingsScreen(
                 FloatingOverlaySettingsCard(
                     hasOverlayPermission = uiState.hasOverlayPermission,
                     isOverlayRunning = uiState.isOverlayRunning,
-                    onGrantPermission = { openOverlayPermissionSettings(context) },
+                    onGrantPermission = { PermissionIntents.openOverlayPermissionSettings(context) },
                     onToggleOverlay = {
                         if (!uiState.isOverlayRunning &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -164,7 +161,7 @@ fun SettingsScreen(
                 AccessibilityServiceSettingsCard(
                     isAccessibilityEnabled = uiState.isAccessibilityEnabled,
                     isAccessibilityConnected = uiState.isAccessibilityConnected,
-                    onOpenAccessibilitySettings = { openAccessibilitySettings(context) }
+                    onOpenAccessibilitySettings = { PermissionIntents.openAccessibilitySettings(context) }
                 )
             }
 
@@ -422,23 +419,6 @@ private fun FloatingOverlaySettingsCard(
     }
 }
 
-private fun openOverlayPermissionSettings(context: Context) {
-    val packageIntent = Intent(
-        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-        Uri.parse("package:${context.packageName}")
-    ).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching {
-        context.startActivity(packageIntent)
-    }.onFailure {
-        val fallbackIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(fallbackIntent) }
-    }
-}
-
 @Composable
 private fun AccessibilityServiceSettingsCard(
     isAccessibilityEnabled: Boolean,
@@ -538,11 +518,4 @@ private fun AccessibilityServiceSettingsCard(
             }
         }
     }
-}
-
-private fun openAccessibilitySettings(context: Context) {
-    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching { context.startActivity(intent) }
 }

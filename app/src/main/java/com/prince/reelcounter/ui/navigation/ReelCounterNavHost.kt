@@ -12,6 +12,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -30,77 +31,115 @@ import com.prince.reelcounter.ui.screens.history.HistoryScreen
 import com.prince.reelcounter.ui.screens.history.HistoryViewModel
 import com.prince.reelcounter.ui.screens.home.HomeScreen
 import com.prince.reelcounter.ui.screens.home.HomeViewModel
+import com.prince.reelcounter.ui.screens.onboarding.OnboardingRoutes
+import com.prince.reelcounter.ui.screens.onboarding.OnboardingSetupScreen
+import com.prince.reelcounter.ui.screens.onboarding.OnboardingViewModel
+import com.prince.reelcounter.ui.screens.onboarding.WelcomeScreen
 import com.prince.reelcounter.ui.screens.settings.SettingsScreen
 import com.prince.reelcounter.ui.screens.settings.SettingsViewModel
 
 /**
- * Root app scaffold hosting bottom navigation and the MVVM Compose destination graph.
+ * Root app scaffold hosting first-launch onboarding, bottom navigation, and the MVVM Compose graph.
  */
 @Composable
 fun ReelCounterApp(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onboardingViewModel: OnboardingViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
     val navController = rememberNavController()
+    val startDestination = remember(onboardingViewModel) { onboardingViewModel.initialStartRoute }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val showBottomBar = ReelCounterDestination.entries.any { it.route == currentDestination?.route }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp
-            ) {
-                ReelCounterDestination.entries.forEach { destination ->
-                    val selected = currentDestination
-                        ?.hierarchy
-                        ?.any { it.route == destination.route } == true
+            if (showBottomBar) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    ReelCounterDestination.entries.forEach { destination ->
+                        val selected = currentDestination
+                            ?.hierarchy
+                            ?.any { it.route == destination.route } == true
 
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(destination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                painter = painterResource(id = destination.iconRes),
-                                contentDescription = destination.label,
-                                modifier = Modifier.size(22.dp)
+                            },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(id = destination.iconRes),
+                                    contentDescription = destination.label,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = destination.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        },
-                        label = {
-                            Text(
-                                text = destination.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    )
+                    }
                 }
             }
         }
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = ReelCounterDestination.HOME.route,
+            startDestination = startDestination,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            composable(OnboardingRoutes.WELCOME) {
+                WelcomeScreen(
+                    onGetStarted = {
+                        navController.navigate(OnboardingRoutes.SETUP) {
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+
+            composable(OnboardingRoutes.SETUP) {
+                val onboardingState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+                OnboardingSetupScreen(
+                    uiState = onboardingState,
+                    onRefreshPermissionStatuses = onboardingViewModel::refreshPermissionStatuses,
+                    onBack = { navController.popBackStack() },
+                    onCompleteOnboarding = {
+                        onboardingViewModel.completeOnboarding()
+                        navController.graph.setStartDestination(ReelCounterDestination.HOME.route)
+                        navController.navigate(ReelCounterDestination.HOME.route) {
+                            popUpTo(OnboardingRoutes.WELCOME) {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+
             composable(ReelCounterDestination.HOME.route) {
                 val viewModel: HomeViewModel = viewModel(factory = AppViewModelProvider.Factory)
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
