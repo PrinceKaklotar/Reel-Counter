@@ -1,5 +1,7 @@
 package com.prince.reelcounter.data.repository
 
+import com.prince.reelcounter.data.local.NoOpSystemTimeChangeSource
+import com.prince.reelcounter.data.local.SystemTimeChangeSource
 import com.prince.reelcounter.data.local.TimeRange
 import com.prince.reelcounter.data.local.TimeRangeCalculator
 import com.prince.reelcounter.data.local.dao.AppReelCountRow
@@ -8,7 +10,9 @@ import com.prince.reelcounter.data.local.entity.ReelEventEntity
 import com.prince.reelcounter.model.AppReelCount
 import com.prince.reelcounter.model.ReelEvent
 import com.prince.reelcounter.model.StatsPeriod
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 /**
@@ -16,7 +20,8 @@ import kotlinx.coroutines.flow.map
  */
 class RoomReelEventRepository(
     private val reelEventDao: ReelEventDao,
-    private val timeRangeCalculator: TimeRangeCalculator = TimeRangeCalculator()
+    private val timeRangeCalculator: TimeRangeCalculator = TimeRangeCalculator(),
+    private val systemTimeChangeSource: SystemTimeChangeSource = NoOpSystemTimeChangeSource
 ) : ReelEventRepository {
 
     override suspend fun recordEvent(event: ReelEvent): Long {
@@ -83,13 +88,18 @@ class RoomReelEventRepository(
         return reelEventDao.deleteAllEvents()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun <T> observeByPeriod(
         period: StatsPeriod,
         allTimeQuery: () -> Flow<T>,
         rangedQuery: (TimeRange) -> Flow<T>
     ): Flow<T> {
-        val range = timeRangeCalculator.rangeFor(period)
-        return if (range == null) allTimeQuery() else rangedQuery(range)
+        if (period == StatsPeriod.ALL_TIME) return allTimeQuery()
+        return timeRangeCalculator
+            .observeRangeFor(period, systemTimeChangeSource.timeChanges)
+            .flatMapLatest { range ->
+                if (range == null) allTimeQuery() else rangedQuery(range)
+            }
     }
 }
 

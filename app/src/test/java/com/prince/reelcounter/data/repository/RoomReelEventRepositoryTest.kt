@@ -1,16 +1,24 @@
 package com.prince.reelcounter.data.repository
 
+import com.prince.reelcounter.data.local.SystemTimeChangeSource
 import com.prince.reelcounter.data.local.TimeRangeCalculator
 import com.prince.reelcounter.data.local.dao.AppReelCountRow
 import com.prince.reelcounter.data.local.dao.ReelEventDao
 import com.prince.reelcounter.data.local.entity.ReelEventEntity
 import com.prince.reelcounter.model.AppReelCount
+import com.prince.reelcounter.model.EyeEmotion
 import com.prince.reelcounter.model.ReelEvent
 import com.prince.reelcounter.model.StatsPeriod
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -18,6 +26,7 @@ import java.time.DayOfWeek
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RoomReelEventRepositoryTest {
 
     private val zone = ZoneId.of("Asia/Kolkata")
@@ -96,6 +105,147 @@ class RoomReelEventRepositoryTest {
     @Test(expected = IllegalArgumentException::class)
     fun observeRecentEventsRejectsNonPositiveLimit() {
         createRepository().observeRecentEvents(0)
+    }
+
+    @Test
+    fun midnightRolloverResetsTodayToZeroAndFreshEmotionWhilePreservingHistoryAndTotals() = runTest {
+        val dao = FakeReelEventDao()
+        val beforeMidnight = ZonedDateTime.of(2026, 12, 9, 23, 59, 50, 0, zone)
+            .toInstant().toEpochMilli()
+        val calculator = TimeRangeCalculator(
+            nowMillisProvider = { beforeMidnight + testScheduler.currentTime },
+            zoneProvider = { zone },
+            firstDayOfWeekProvider = { DayOfWeek.MONDAY }
+        )
+        val repository = RoomReelEventRepository(dao, calculator)
+
+        // Seed 25 events watched earlier on Dec 9 (RELAXED tier: 20..49)
+        val dec9Events = (0 until 25).map { idx ->
+            ReelEvent(
+                appPackageName = "com.instagram.android",
+                timestamp = beforeMidnight - (idx + 1) * 60_000L,
+                detectionMethod = "SCROLL",
+                confidence = 0.9f
+            )
+        }
+        repository.recordEvents(dec9Events)
+
+        var latestToday = -1
+        var latestWeekly = -1
+        var latestMonthly = -1
+        var latestAllTime = -1
+        var latestHistorySize = -1
+
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val jobs = listOf(
+            backgroundScope.launch(dispatcher) {
+                repository.observeCountForPeriod(StatsPeriod.TODAY).collect { latestToday = it }
+            },
+            backgroundScope.launch(dispatcher) {
+                repository.observeCountForPeriod(StatsPeriod.WEEKLY).collect { latestWeekly = it }
+            },
+            backgroundScope.launch(dispatcher) {
+                repository.observeCountForPeriod(StatsPeriod.MONTHLY).collect { latestMonthly = it }
+            },
+            backgroundScope.launch(dispatcher) {
+                repository.observeCountForPeriod(StatsPeriod.ALL_TIME).collect { latestAllTime = it }
+            },
+            backgroundScope.launch(dispatcher) {
+                repository.observeAllEvents().collect { latestHistorySize = it.size }
+            }
+        )
+
+        assertEquals(25, latestToday)
+        assertEquals(EyeEmotion.RELAXED, EyeEmotion.fromTodayCount(latestToday))
+        assertEquals(25, latestWeekly)
+        assertEquals(25, latestMonthly)
+        assertEquals(25, latestAllTime)
+        assertEquals(25, latestHistorySize)
+
+        // Cross midnight into 2026-12-10 00:00:00+05:30 without restarting observers
+        advanceTimeBy(10_000L)
+        runCurrent()
+
+        assertEquals(0, latestToday)
+        assertEquals(EyeEmotion.FRESH, EyeEmotion.fromTodayCount(latestToday))
+        assertEquals(25, latestWeekly)
+        assertEquals(25, latestMonthly)
+        assertEquals(25, latestAllTime)
+        assertEquals(25, latestHistorySize)
+
+        // Watch first reel after midnight -> counts from 1 while keeping yesterday's 25
+        val afterMidnight = beforeMidnight + testScheduler.currentTime + 5_000L
+        repository.recordEvent(
+            ReelEvent(
+                appPackageName = "com.google.android.youtube",
+                timestamp = afterMidnight,
+                detectionMethod = "VIEW_NODE",
+                confidence = 0.93f
+            )
+        )
+        runCurrent()
+
+        assertEquals(1, latestToday)
+        assertEquals(EyeEmotion.FRESH, EyeEmotion.fromTodayCount(latestToday))
+        assertEquals(26, latestWeekly)
+        assertEquals(26, latestMonthly)
+        assertEquals(26, latestAllTime)
+        assertEquals(26, latestHistorySize)
+
+        jobs.forEach { it.cancel() }
+    }
+
+    @Test
+    fun systemTimezoneChangeAcrossMidnightResetsTodayAndRecalculatesRange() = runTest {
+        val dao = FakeReelEventDao()
+        var currentZone = ZoneId.of("Asia/Kolkata")
+        val fixedNow = ZonedDateTime.of(2026, 12, 9, 20, 0, 0, 0, currentZone)
+            .toInstant().toEpochMilli()
+        val timeChangeFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+        val timeChangeSource = object : SystemTimeChangeSource {
+            override val timeChanges: Flow<Unit> = timeChangeFlow
+        }
+        val calculator = TimeRangeCalculator(
+            nowMillisProvider = { fixedNow },
+            zoneProvider = { currentZone },
+            firstDayOfWeekProvider = { DayOfWeek.MONDAY }
+        )
+        val repository = RoomReelEventRepository(dao, calculator, timeChangeSource)
+
+        val morningKolkata = ZonedDateTime.of(2026, 12, 9, 9, 0, 0, 0, currentZone)
+            .toInstant().toEpochMilli()
+        repository.recordEvent(
+            ReelEvent(
+                appPackageName = "com.instagram.android",
+                timestamp = morningKolkata,
+                detectionMethod = "SCROLL",
+                confidence = 0.9f
+            )
+        )
+
+        var latestToday = -1
+        var latestAllTime = -1
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val j1 = backgroundScope.launch(dispatcher) {
+            repository.observeCountForPeriod(StatsPeriod.TODAY).collect { latestToday = it }
+        }
+        val j2 = backgroundScope.launch(dispatcher) {
+            repository.observeCountForPeriod(StatsPeriod.ALL_TIME).collect { latestAllTime = it }
+        }
+
+        assertEquals(1, latestToday)
+        assertEquals(1, latestAllTime)
+
+        // Shift timezone to Auckland where fixedNow is already Dec 10
+        currentZone = ZoneId.of("Pacific/Auckland")
+        timeChangeFlow.tryEmit(Unit)
+        runCurrent()
+
+        assertEquals(0, latestToday)
+        assertEquals(1, latestAllTime)
+
+        j1.cancel()
+        j2.cancel()
     }
 
     private class FakeReelEventDao : ReelEventDao {

@@ -1,7 +1,9 @@
 package com.prince.reelcounter.di
 
 import android.content.Context
+import com.prince.reelcounter.data.local.AndroidSystemTimeChangeSource
 import com.prince.reelcounter.data.local.ReelCounterDatabase
+import com.prince.reelcounter.data.local.SystemTimeChangeSource
 import com.prince.reelcounter.data.repository.ReelEventRepository
 import com.prince.reelcounter.data.repository.RoomReelEventRepository
 import com.prince.reelcounter.overlay.DefaultOverlayController
@@ -30,8 +32,15 @@ class DefaultAppContainer(
         ReelCounterDatabase.getInstance(applicationContext)
     }
 
+    private val systemTimeChangeSource: SystemTimeChangeSource by lazy {
+        AndroidSystemTimeChangeSource(applicationContext)
+    }
+
     override val reelEventRepository: ReelEventRepository by lazy {
-        RoomReelEventRepository(database.reelEventDao())
+        RoomReelEventRepository(
+            reelEventDao = database.reelEventDao(),
+            systemTimeChangeSource = systemTimeChangeSource
+        )
     }
 
     override val overlayController: OverlayController by lazy {

@@ -1,6 +1,13 @@
 package com.prince.reelcounter.data.local
 
 import com.prince.reelcounter.model.StatsPeriod
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -8,6 +15,7 @@ import java.time.DayOfWeek
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TimeRangeCalculatorTest {
 
     @Test
@@ -97,5 +105,83 @@ class TimeRangeCalculatorTest {
 
         val expectedDurationMillis = 23L * 60L * 60L * 1000L
         assertEquals(expectedDurationMillis, range.endExclusiveMillis - range.startInclusiveMillis)
+    }
+
+    @Test
+    fun observeRangeForRollsOverAtExactLocalMidnightWithoutPolling() = runTest {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val initialTime = ZonedDateTime.of(2026, 12, 9, 23, 59, 50, 0, zone)
+            .toInstant().toEpochMilli()
+        val calculator = TimeRangeCalculator(
+            nowMillisProvider = { initialTime + testScheduler.currentTime },
+            zoneProvider = { zone },
+            firstDayOfWeekProvider = { DayOfWeek.MONDAY }
+        )
+
+        val emittedRanges = mutableListOf<TimeRange?>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            calculator.observeRangeFor(StatsPeriod.TODAY).collect { emittedRanges.add(it) }
+        }
+
+        // Initial Dec 9 range
+        assertEquals(1, emittedRanges.size)
+        val dec9Start = ZonedDateTime.of(2026, 12, 9, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val dec10Start = ZonedDateTime.of(2026, 12, 10, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals(TimeRange(dec9Start, dec10Start), emittedRanges[0])
+
+        // 1ms before midnight: no polling, no duplicate emission
+        advanceTimeBy(9_999L)
+        runCurrent()
+        assertEquals(1, emittedRanges.size)
+
+        // Exact midnight: rolls over to Dec 10
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(2, emittedRanges.size)
+        val dec11Start = ZonedDateTime.of(2026, 12, 11, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals(TimeRange(dec10Start, dec11Start), emittedRanges[1])
+
+        job.cancel()
+    }
+
+    @Test
+    fun observeRangeForReactsToTimezoneChangeAndDeduplicatesUnchangedSignals() = runTest {
+        var currentZone = ZoneId.of("Asia/Kolkata")
+        // 2026-12-09 20:00+05:30 (in Pacific/Auckland +13:00 this is already 2026-12-10 03:30)
+        val fixedNow = ZonedDateTime.of(2026, 12, 9, 20, 0, 0, 0, currentZone)
+            .toInstant().toEpochMilli()
+        val timeChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+        val calculator = TimeRangeCalculator(
+            nowMillisProvider = { fixedNow },
+            zoneProvider = { currentZone },
+            firstDayOfWeekProvider = { DayOfWeek.MONDAY }
+        )
+
+        val emittedRanges = mutableListOf<TimeRange?>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            calculator.observeRangeFor(StatsPeriod.TODAY, timeChanges).collect { emittedRanges.add(it) }
+        }
+
+        assertEquals(1, emittedRanges.size)
+
+        // Signal without any date/timezone change should not re-emit
+        timeChanges.tryEmit(Unit)
+        runCurrent()
+        assertEquals(1, emittedRanges.size)
+
+        // Timezone changes across midnight into Dec 10
+        currentZone = ZoneId.of("Pacific/Auckland")
+        timeChanges.tryEmit(Unit)
+        runCurrent()
+        assertEquals(2, emittedRanges.size)
+
+        val expectedAucklandStart = ZonedDateTime.of(2026, 12, 10, 0, 0, 0, 0, currentZone)
+            .toInstant().toEpochMilli()
+        val expectedAucklandEnd = ZonedDateTime.of(2026, 12, 11, 0, 0, 0, 0, currentZone)
+            .toInstant().toEpochMilli()
+        assertEquals(TimeRange(expectedAucklandStart, expectedAucklandEnd), emittedRanges[1])
+
+        job.cancel()
     }
 }
