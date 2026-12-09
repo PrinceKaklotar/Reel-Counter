@@ -1,5 +1,14 @@
 package com.prince.reelcounter.ui.screens.settings
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,24 +35,42 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.prince.reelcounter.R
 import com.prince.reelcounter.ui.components.ResponsiveScreenContainer
 import com.prince.reelcounter.ui.components.SectionHeader
 import com.prince.reelcounter.ui.components.SurfaceCard
 
 /**
- * Settings screen displaying local privacy guarantees, detector modules, and data reset controls.
+ * Settings screen displaying floating overlay controls, local privacy guarantees, and detector readiness.
  */
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
+    onRefreshOverlayPermission: () -> Unit,
+    onToggleOverlay: () -> Unit,
     onRequestClearData: () -> Unit,
     onDismissClearDialog: () -> Unit,
     onConfirmClearData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        onRefreshOverlayPermission()
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        onToggleOverlay()
+    }
+
     if (uiState.showClearDataDialog) {
         AlertDialog(
             onDismissRequest = onDismissClearDialog,
@@ -96,11 +124,36 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Local storage, privacy, and detector readiness",
+                        text = "Floating overlay, local storage, and detector readiness",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            item {
+                SectionHeader(title = "Floating Eye Overlay")
+            }
+
+            item {
+                FloatingOverlaySettingsCard(
+                    hasOverlayPermission = uiState.hasOverlayPermission,
+                    isOverlayRunning = uiState.isOverlayRunning,
+                    onGrantPermission = { openOverlayPermissionSettings(context) },
+                    onToggleOverlay = {
+                        if (!uiState.isOverlayRunning &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            onToggleOverlay()
+                        }
+                    }
+                )
             }
 
             item {
@@ -241,5 +294,135 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FloatingOverlaySettingsCard(
+    hasOverlayPermission: Boolean,
+    isOverlayRunning: Boolean,
+    onGrantPermission: () -> Unit,
+    onToggleOverlay: () -> Unit
+) {
+    SurfaceCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_eye_notification),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column {
+                    Text(
+                        text = "Minimal Floating Widget",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Drag to move, tap to expand or collapse",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            val badgeBg = when {
+                isOverlayRunning -> MaterialTheme.colorScheme.secondaryContainer
+                hasOverlayPermission -> MaterialTheme.colorScheme.surfaceContainerHigh
+                else -> MaterialTheme.colorScheme.errorContainer
+            }
+            val badgeFg = when {
+                isOverlayRunning -> MaterialTheme.colorScheme.onSecondaryContainer
+                hasOverlayPermission -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> MaterialTheme.colorScheme.onErrorContainer
+            }
+            val badgeText = when {
+                isOverlayRunning -> "Running"
+                hasOverlayPermission -> "Ready"
+                else -> "Permission"
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = badgeBg
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeFg,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            ) {
+                Text(
+                    text = "Display Over Other Apps",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = if (hasOverlayPermission) {
+                        "Overlay permission granted"
+                    } else {
+                        "Required to float the eye widget above other apps"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (!hasOverlayPermission) {
+                Button(onClick = onGrantPermission) {
+                    Text("Grant")
+                }
+            } else if (isOverlayRunning) {
+                OutlinedButton(onClick = onToggleOverlay) {
+                    Text("Stop")
+                }
+            } else {
+                Button(onClick = onToggleOverlay) {
+                    Text("Start")
+                }
+            }
+        }
+    }
+}
+
+private fun openOverlayPermissionSettings(context: Context) {
+    val packageIntent = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        Uri.parse("package:${context.packageName}")
+    ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching {
+        context.startActivity(packageIntent)
+    }.onFailure {
+        val fallbackIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(fallbackIntent) }
     }
 }

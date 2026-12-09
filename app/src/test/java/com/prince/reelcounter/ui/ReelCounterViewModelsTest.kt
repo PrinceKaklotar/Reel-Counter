@@ -5,6 +5,7 @@ import com.prince.reelcounter.data.repository.ReelEventRepository
 import com.prince.reelcounter.model.AppReelCount
 import com.prince.reelcounter.model.ReelEvent
 import com.prince.reelcounter.model.StatsPeriod
+import com.prince.reelcounter.overlay.OverlayController
 import com.prince.reelcounter.ui.screens.analytics.AnalyticsViewModel
 import com.prince.reelcounter.ui.screens.history.HistoryViewModel
 import com.prince.reelcounter.ui.screens.home.HomeViewModel
@@ -13,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -143,6 +146,7 @@ class ReelCounterViewModelsTest {
     @Test
     fun settingsViewModelClearsLocalEventsAfterConfirmation() = runTest {
         val repository = createFakeRepository()
+        val overlayController = FakeOverlayController(permissionGranted = true)
         repository.recordEvent(
             ReelEvent(
                 appPackageName = "com.instagram.android",
@@ -152,7 +156,7 @@ class ReelCounterViewModelsTest {
             )
         )
 
-        val viewModel = SettingsViewModel(repository)
+        val viewModel = SettingsViewModel(repository, overlayController)
         val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -166,6 +170,45 @@ class ReelCounterViewModelsTest {
         viewModel.confirmClearData()
         assertFalse(viewModel.uiState.value.showClearDataDialog)
         assertEquals(0, viewModel.uiState.value.totalStoredEvents)
+
+        job.cancel()
+    }
+
+    @Test
+    fun settingsViewModelManagesOverlayPermissionAndServiceState() = runTest {
+        val repository = createFakeRepository()
+        val overlayController = FakeOverlayController(permissionGranted = false)
+        val viewModel = SettingsViewModel(repository, overlayController)
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        assertFalse(viewModel.uiState.value.hasOverlayPermission)
+        assertFalse(viewModel.uiState.value.isOverlayRunning)
+
+        // Cannot start without permission
+        viewModel.toggleOverlay()
+        assertFalse(viewModel.uiState.value.isOverlayRunning)
+
+        // Grant permission and refresh on resume
+        overlayController.permissionGranted = true
+        viewModel.refreshOverlayPermission()
+        assertTrue(viewModel.uiState.value.hasOverlayPermission)
+
+        // Start and stop overlay
+        viewModel.toggleOverlay()
+        assertTrue(viewModel.uiState.value.isOverlayRunning)
+
+        viewModel.toggleOverlay()
+        assertFalse(viewModel.uiState.value.isOverlayRunning)
+
+        // Revoking permission while running stops the overlay
+        viewModel.toggleOverlay()
+        assertTrue(viewModel.uiState.value.isOverlayRunning)
+        overlayController.permissionGranted = false
+        viewModel.refreshOverlayPermission()
+        assertFalse(viewModel.uiState.value.hasOverlayPermission)
+        assertFalse(viewModel.uiState.value.isOverlayRunning)
 
         job.cancel()
     }
@@ -243,6 +286,25 @@ class ReelCounterViewModelsTest {
             val count = eventsFlow.value.size
             eventsFlow.value = emptyList()
             return count
+        }
+    }
+
+    private class FakeOverlayController(
+        var permissionGranted: Boolean
+    ) : OverlayController {
+        private val runningFlow = MutableStateFlow(false)
+        override val isOverlayRunning: StateFlow<Boolean> = runningFlow.asStateFlow()
+
+        override fun hasOverlayPermission(): Boolean = permissionGranted
+
+        override fun startOverlay(): Boolean {
+            if (!permissionGranted) return false
+            runningFlow.value = true
+            return true
+        }
+
+        override fun stopOverlay() {
+            runningFlow.value = false
         }
     }
 }

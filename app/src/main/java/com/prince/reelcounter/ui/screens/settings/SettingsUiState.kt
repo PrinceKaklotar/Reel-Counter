@@ -14,6 +14,8 @@ data class DetectorTargetInfo(
  */
 data class SettingsUiState(
     val totalStoredEvents: Int = 0,
+    val hasOverlayPermission: Boolean = false,
+    val isOverlayRunning: Boolean = false,
     val showClearDataDialog: Boolean = false,
     val isClearingData: Boolean = false,
     val detectorTargets: List<DetectorTargetInfo> = defaultDetectorTargets

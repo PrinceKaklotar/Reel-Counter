@@ -25,7 +25,11 @@ object AppViewModelProvider {
             HistoryViewModel(reelCounterApplication().container.reelEventRepository)
         }
         initializer {
-            SettingsViewModel(reelCounterApplication().container.reelEventRepository)
+            val container = reelCounterApplication().container
+            SettingsViewModel(
+                reelEventRepository = container.reelEventRepository,
+                overlayController = container.overlayController
+            )
         }
     }
 }

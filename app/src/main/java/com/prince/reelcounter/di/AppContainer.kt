@@ -4,6 +4,8 @@ import android.content.Context
 import com.prince.reelcounter.data.local.ReelCounterDatabase
 import com.prince.reelcounter.data.repository.ReelEventRepository
 import com.prince.reelcounter.data.repository.RoomReelEventRepository
+import com.prince.reelcounter.overlay.DefaultOverlayController
+import com.prince.reelcounter.overlay.OverlayController
 
 /**
  * Application-scoped dependency container for manual dependency injection.
@@ -13,6 +15,7 @@ import com.prince.reelcounter.data.repository.RoomReelEventRepository
 interface AppContainer {
     val applicationContext: Context
     val reelEventRepository: ReelEventRepository
+    val overlayController: OverlayController
 }
 
 /**
@@ -29,5 +32,9 @@ class DefaultAppContainer(
 
     override val reelEventRepository: ReelEventRepository by lazy {
         RoomReelEventRepository(database.reelEventDao())
+    }
+
+    override val overlayController: OverlayController by lazy {
+        DefaultOverlayController(applicationContext)
     }
 }
