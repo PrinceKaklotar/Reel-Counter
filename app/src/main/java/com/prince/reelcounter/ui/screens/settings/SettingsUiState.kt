@@ -1,5 +1,7 @@
 package com.prince.reelcounter.ui.screens.settings
 
+import com.prince.reelcounter.tracking.SupportedApps
+
 /**
  * Read-only metadata describing a planned platform detector module.
  */
@@ -16,6 +18,8 @@ data class SettingsUiState(
     val totalStoredEvents: Int = 0,
     val hasOverlayPermission: Boolean = false,
     val isOverlayRunning: Boolean = false,
+    val isAccessibilityEnabled: Boolean = false,
+    val isAccessibilityConnected: Boolean = false,
     val showClearDataDialog: Boolean = false,
     val isClearingData: Boolean = false,
     val detectorTargets: List<DetectorTargetInfo> = defaultDetectorTargets
@@ -24,18 +28,18 @@ data class SettingsUiState(
         val defaultDetectorTargets = listOf(
             DetectorTargetInfo(
                 displayName = "Instagram Reels",
-                packageName = "com.instagram.android",
-                statusLabel = "Pending setup"
+                packageName = SupportedApps.INSTAGRAM_PACKAGE,
+                statusLabel = "Active"
             ),
             DetectorTargetInfo(
                 displayName = "YouTube Shorts",
-                packageName = "com.google.android.youtube",
-                statusLabel = "Pending setup"
+                packageName = SupportedApps.YOUTUBE_PACKAGE,
+                statusLabel = "Listener ready"
             ),
             DetectorTargetInfo(
                 displayName = "Facebook Reels",
-                packageName = "com.facebook.katana",
-                statusLabel = "Pending setup"
+                packageName = SupportedApps.FACEBOOK_PACKAGE,
+                statusLabel = "Listener ready"
             )
         )
     }

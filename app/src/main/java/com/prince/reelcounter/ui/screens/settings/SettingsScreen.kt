@@ -52,7 +52,7 @@ import com.prince.reelcounter.ui.components.SurfaceCard
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
-    onRefreshOverlayPermission: () -> Unit,
+    onRefreshSystemStatuses: () -> Unit,
     onToggleOverlay: () -> Unit,
     onRequestClearData: () -> Unit,
     onDismissClearDialog: () -> Unit,
@@ -62,7 +62,7 @@ fun SettingsScreen(
     val context = LocalContext.current
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        onRefreshOverlayPermission()
+        onRefreshSystemStatuses()
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -153,6 +153,18 @@ fun SettingsScreen(
                             onToggleOverlay()
                         }
                     }
+                )
+            }
+
+            item {
+                SectionHeader(title = "Accessibility Service")
+            }
+
+            item {
+                AccessibilityServiceSettingsCard(
+                    isAccessibilityEnabled = uiState.isAccessibilityEnabled,
+                    isAccessibilityConnected = uiState.isAccessibilityConnected,
+                    onOpenAccessibilitySettings = { openAccessibilitySettings(context) }
                 )
             }
 
@@ -425,4 +437,112 @@ private fun openOverlayPermissionSettings(context: Context) {
         }
         runCatching { context.startActivity(fallbackIntent) }
     }
+}
+
+@Composable
+private fun AccessibilityServiceSettingsCard(
+    isAccessibilityEnabled: Boolean,
+    isAccessibilityConnected: Boolean,
+    onOpenAccessibilitySettings: () -> Unit
+) {
+    SurfaceCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            ) {
+                Text(
+                    text = "ReelCounter Detector",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Observes supported app UI transitions locally",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            val badgeBg = when {
+                isAccessibilityConnected -> MaterialTheme.colorScheme.secondaryContainer
+                isAccessibilityEnabled -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+            }
+            val badgeFg = when {
+                isAccessibilityConnected -> MaterialTheme.colorScheme.onSecondaryContainer
+                isAccessibilityEnabled -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val badgeText = when {
+                isAccessibilityConnected -> "Connected"
+                isAccessibilityEnabled -> "Enabled"
+                else -> "Disabled"
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = badgeBg
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeFg,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "How to enable:",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "1. Tap Open Settings below.\n" +
+                "2. Select Accessibility > Installed apps (or Downloaded apps) > ReelCounter Detector.\n" +
+                "3. Turn on the service. On Android 14+, allow restricted settings in App Info if prompted.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isAccessibilityConnected) {
+                    "Service active — Instagram detection enabled"
+                } else {
+                    "Enable service for automatic Instagram detection"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            )
+            Button(onClick = onOpenAccessibilitySettings) {
+                Text("Open Settings")
+            }
+        }
+    }
+}
+
+private fun openAccessibilitySettings(context: Context) {
+    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
 }

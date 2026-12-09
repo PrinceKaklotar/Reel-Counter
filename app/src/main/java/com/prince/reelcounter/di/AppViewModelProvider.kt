@@ -28,7 +28,8 @@ object AppViewModelProvider {
             val container = reelCounterApplication().container
             SettingsViewModel(
                 reelEventRepository = container.reelEventRepository,
-                overlayController = container.overlayController
+                overlayController = container.overlayController,
+                accessibilityStatusController = container.accessibilityStatusController
             )
         }
     }

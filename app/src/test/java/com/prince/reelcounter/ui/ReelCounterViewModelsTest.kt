@@ -6,6 +6,7 @@ import com.prince.reelcounter.model.AppReelCount
 import com.prince.reelcounter.model.ReelEvent
 import com.prince.reelcounter.model.StatsPeriod
 import com.prince.reelcounter.overlay.OverlayController
+import com.prince.reelcounter.tracking.AccessibilityStatusController
 import com.prince.reelcounter.ui.screens.analytics.AnalyticsViewModel
 import com.prince.reelcounter.ui.screens.history.HistoryViewModel
 import com.prince.reelcounter.ui.screens.home.HomeViewModel
@@ -147,6 +148,7 @@ class ReelCounterViewModelsTest {
     fun settingsViewModelClearsLocalEventsAfterConfirmation() = runTest {
         val repository = createFakeRepository()
         val overlayController = FakeOverlayController(permissionGranted = true)
+        val accessibilityController = FakeAccessibilityStatusController()
         repository.recordEvent(
             ReelEvent(
                 appPackageName = "com.instagram.android",
@@ -156,7 +158,7 @@ class ReelCounterViewModelsTest {
             )
         )
 
-        val viewModel = SettingsViewModel(repository, overlayController)
+        val viewModel = SettingsViewModel(repository, overlayController, accessibilityController)
         val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -175,25 +177,32 @@ class ReelCounterViewModelsTest {
     }
 
     @Test
-    fun settingsViewModelManagesOverlayPermissionAndServiceState() = runTest {
+    fun settingsViewModelManagesOverlayAndAccessibilityStatuses() = runTest {
         val repository = createFakeRepository()
         val overlayController = FakeOverlayController(permissionGranted = false)
-        val viewModel = SettingsViewModel(repository, overlayController)
+        val accessibilityController = FakeAccessibilityStatusController()
+        val viewModel = SettingsViewModel(repository, overlayController, accessibilityController)
         val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
         assertFalse(viewModel.uiState.value.hasOverlayPermission)
         assertFalse(viewModel.uiState.value.isOverlayRunning)
+        assertFalse(viewModel.uiState.value.isAccessibilityEnabled)
+        assertFalse(viewModel.uiState.value.isAccessibilityConnected)
 
         // Cannot start without permission
         viewModel.toggleOverlay()
         assertFalse(viewModel.uiState.value.isOverlayRunning)
 
-        // Grant permission and refresh on resume
+        // Grant permissions and refresh on resume
         overlayController.permissionGranted = true
-        viewModel.refreshOverlayPermission()
+        accessibilityController.enabled = true
+        accessibilityController.connectedFlow.value = true
+        viewModel.refreshSystemStatuses()
         assertTrue(viewModel.uiState.value.hasOverlayPermission)
+        assertTrue(viewModel.uiState.value.isAccessibilityEnabled)
+        assertTrue(viewModel.uiState.value.isAccessibilityConnected)
 
         // Start and stop overlay
         viewModel.toggleOverlay()
@@ -202,11 +211,11 @@ class ReelCounterViewModelsTest {
         viewModel.toggleOverlay()
         assertFalse(viewModel.uiState.value.isOverlayRunning)
 
-        // Revoking permission while running stops the overlay
+        // Revoking overlay permission while running stops the overlay
         viewModel.toggleOverlay()
         assertTrue(viewModel.uiState.value.isOverlayRunning)
         overlayController.permissionGranted = false
-        viewModel.refreshOverlayPermission()
+        viewModel.refreshSystemStatuses()
         assertFalse(viewModel.uiState.value.hasOverlayPermission)
         assertFalse(viewModel.uiState.value.isOverlayRunning)
 
@@ -306,5 +315,16 @@ class ReelCounterViewModelsTest {
         override fun stopOverlay() {
             runningFlow.value = false
         }
+    }
+
+    private class FakeAccessibilityStatusController : AccessibilityStatusController {
+        var enabled: Boolean = false
+        val connectedFlow = MutableStateFlow(false)
+        private val activePackageFlow = MutableStateFlow<String?>(null)
+
+        override val isServiceConnected: StateFlow<Boolean> = connectedFlow.asStateFlow()
+        override val activePackageName: StateFlow<String?> = activePackageFlow.asStateFlow()
+
+        override fun isAccessibilityServiceEnabled(): Boolean = enabled
     }
 }

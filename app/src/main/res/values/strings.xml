@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">ReelCounter</string>
+    <string name="accessibility_service_label">ReelCounter Detector</string>
+    <string name="accessibility_service_description">Observes UI transitions locally in Instagram, YouTube, and Facebook so ReelCounter can prepare automatic short-video detection. No personal content or cloud data is collected.</string>
 </resources>

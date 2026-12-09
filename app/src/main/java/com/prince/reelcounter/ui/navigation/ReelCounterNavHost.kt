@@ -131,7 +131,7 @@ fun ReelCounterApp(
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 SettingsScreen(
                     uiState = uiState,
-                    onRefreshOverlayPermission = viewModel::refreshOverlayPermission,
+                    onRefreshSystemStatuses = viewModel::refreshSystemStatuses,
                     onToggleOverlay = viewModel::toggleOverlay,
                     onRequestClearData = viewModel::requestClearData,
                     onDismissClearDialog = viewModel::dismissClearDataDialog,

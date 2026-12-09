@@ -8,16 +8,23 @@ import com.prince.reelcounter.data.repository.ReelEventRepository
 import com.prince.reelcounter.data.repository.RoomReelEventRepository
 import com.prince.reelcounter.overlay.DefaultOverlayController
 import com.prince.reelcounter.overlay.OverlayController
+import com.prince.reelcounter.tracking.AccessibilityStatusController
+import com.prince.reelcounter.tracking.DefaultAccessibilityStatusController
+import com.prince.reelcounter.tracking.PlatformReelDetector
+import com.prince.reelcounter.tracking.SupportedApps
+import com.prince.reelcounter.tracking.instagram.InstagramReelDetector
 
 /**
  * Application-scoped dependency container for manual dependency injection.
  *
- * Platform reel detectors will be exposed here in subsequent steps.
+ * Platform reel detectors are registered independently by package name.
  */
 interface AppContainer {
     val applicationContext: Context
     val reelEventRepository: ReelEventRepository
     val overlayController: OverlayController
+    val accessibilityStatusController: AccessibilityStatusController
+    val platformDetectors: Map<String, PlatformReelDetector>
 }
 
 /**
@@ -45,5 +52,15 @@ class DefaultAppContainer(
 
     override val overlayController: OverlayController by lazy {
         DefaultOverlayController(applicationContext)
+    }
+
+    override val accessibilityStatusController: AccessibilityStatusController by lazy {
+        DefaultAccessibilityStatusController(applicationContext)
+    }
+
+    override val platformDetectors: Map<String, PlatformReelDetector> by lazy {
+        mapOf(
+            SupportedApps.INSTAGRAM_PACKAGE to InstagramReelDetector()
+        )
     }
 }
