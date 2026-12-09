@@ -13,6 +13,7 @@ import com.prince.reelcounter.tracking.DefaultAccessibilityStatusController
 import com.prince.reelcounter.tracking.PlatformReelDetector
 import com.prince.reelcounter.tracking.SupportedApps
 import com.prince.reelcounter.tracking.instagram.InstagramReelDetector
+import com.prince.reelcounter.tracking.youtube.YouTubeShortsDetector
 
 /**
  * Application-scoped dependency container for manual dependency injection.
@@ -60,7 +61,8 @@ class DefaultAppContainer(
 
     override val platformDetectors: Map<String, PlatformReelDetector> by lazy {
         mapOf(
-            SupportedApps.INSTAGRAM_PACKAGE to InstagramReelDetector()
+            SupportedApps.INSTAGRAM_PACKAGE to InstagramReelDetector(),
+            SupportedApps.YOUTUBE_PACKAGE to YouTubeShortsDetector()
         )
     }
 }
