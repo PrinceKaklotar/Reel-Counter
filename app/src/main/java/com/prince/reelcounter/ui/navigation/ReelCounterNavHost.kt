@@ -39,7 +39,7 @@ import com.prince.reelcounter.ui.screens.home.HomeViewModel
 import com.prince.reelcounter.ui.screens.onboarding.OnboardingRoutes
 import com.prince.reelcounter.ui.screens.onboarding.OnboardingSetupScreen
 import com.prince.reelcounter.ui.screens.onboarding.OnboardingViewModel
-import com.prince.reelcounter.ui.screens.onboarding.WelcomeScreen
+import com.prince.reelcounter.ui.screens.onboarding.RealityCheckScreen
 import com.prince.reelcounter.ui.screens.settings.SettingsScreen
 import com.prince.reelcounter.ui.screens.settings.SettingsViewModel
 
@@ -125,8 +125,27 @@ fun ReelCounterApp(
                 .padding(innerPadding)
         ) {
             composable(OnboardingRoutes.WELCOME) {
-                WelcomeScreen(
-                    onGetStarted = {
+                val onboardingState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+                RealityCheckScreen(
+                    uiState = onboardingState,
+                    onStartRealityCheck = onboardingViewModel::startRealityCheck,
+                    onUpdateScrollingHours = onboardingViewModel::updateScrollingHours,
+                    onUpdateScrollingMinutes = onboardingViewModel::updateScrollingMinutes,
+                    onAdjustScrollingTime = onboardingViewModel::adjustScrollingTime,
+                    onBlurScrollingFields = onboardingViewModel::normalizeScrollingFieldsOnBlur,
+                    onCalculateScrolling = { onboardingViewModel.calculateDailyScrolling() },
+                    onContinueFromScrolling = onboardingViewModel::continueFromDailyScrolling,
+                    onContinueFromYearlyReality = onboardingViewModel::continueFromYearlyReality,
+                    onUpdateSleepHours = onboardingViewModel::updateSleepHours,
+                    onSelectSleepPreset = onboardingViewModel::selectSleepPreset,
+                    onContinueFromSleep = { onboardingViewModel.continueFromSleepCalculation() },
+                    onContinueFromYearPerspective = onboardingViewModel::continueFromYearPerspective,
+                    onSelectReductionHours = onboardingViewModel::selectReductionHours,
+                    onContinueFromTakeControl = onboardingViewModel::continueFromTakeControl,
+                    onGoToStep = onboardingViewModel::goToStep,
+                    onBackStep = { onboardingViewModel.goBackStep() },
+                    onActivateReelCounter = {
+                        onboardingViewModel.completeRealityCheck()
                         navController.navigate(OnboardingRoutes.SETUP) {
                             launchSingleTop = true
                         }
@@ -139,12 +158,29 @@ fun ReelCounterApp(
                 OnboardingSetupScreen(
                     uiState = onboardingState,
                     onRefreshPermissionStatuses = onboardingViewModel::refreshPermissionStatuses,
-                    onBack = { navController.popBackStack() },
+                    onSelectPermissionStep = onboardingViewModel::selectPermissionStep,
+                    onNextPermissionStep = onboardingViewModel::nextPermissionStep,
+                    onPreviousPermissionStep = { onboardingViewModel.previousPermissionStep() },
+                    onMarkFloatingAttempted = onboardingViewModel::markFloatingPermissionAttempted,
+                    onMarkRestrictedVisited = onboardingViewModel::markRestrictedSettingsVisited,
+                    onMarkAccessibilityAttempted = onboardingViewModel::markAccessibilityAttempted,
+                    onBack = {
+                        onboardingViewModel.reopenFinalTransitionFromSetup()
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingRoutes.WELCOME) {
+                                popUpTo(OnboardingRoutes.SETUP) {
+                                    inclusive = true
+                                }
+                                launchSingleTop = true
+                            }
+                        }
+                    },
                     onCompleteOnboarding = {
                         onboardingViewModel.completeOnboarding()
+                        val onboardingStartId = navController.graph.findStartDestination().id
                         navController.graph.setStartDestination(ReelCounterDestination.HOME.route)
                         navController.navigate(ReelCounterDestination.HOME.route) {
-                            popUpTo(OnboardingRoutes.WELCOME) {
+                            popUpTo(onboardingStartId) {
                                 inclusive = true
                             }
                             launchSingleTop = true

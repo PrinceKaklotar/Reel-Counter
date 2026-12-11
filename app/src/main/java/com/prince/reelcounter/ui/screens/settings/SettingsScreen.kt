@@ -29,6 +29,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,9 +42,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.prince.reelcounter.R
+import com.prince.reelcounter.ui.components.NumberedInstructionList
+import com.prince.reelcounter.ui.components.PermissionGuideType
+import com.prince.reelcounter.ui.components.PermissionGuides
+import com.prince.reelcounter.ui.components.PermissionIllustration
 import com.prince.reelcounter.ui.components.ResponsiveScreenContainer
 import com.prince.reelcounter.ui.components.SectionHeader
 import com.prince.reelcounter.ui.components.SurfaceCard
+import com.prince.reelcounter.ui.theme.BrandBlue
 import com.prince.reelcounter.ui.util.PermissionIntents
 
 /**
@@ -154,7 +163,8 @@ fun SettingsScreen(
                 AccessibilityServiceSettingsCard(
                     isAccessibilityEnabled = uiState.isAccessibilityEnabled,
                     isAccessibilityConnected = uiState.isAccessibilityConnected,
-                    onOpenAccessibilitySettings = { PermissionIntents.openAccessibilitySettings(context) }
+                    onOpenAccessibilitySettings = { PermissionIntents.openAccessibilitySettings(context) },
+                    onOpenAppSettings = { PermissionIntents.openAppDetailsSettings(context) }
                 )
             }
 
@@ -350,43 +360,75 @@ private fun FloatingOverlaySettingsCard(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Spacer(modifier = Modifier.height(16.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp)
+        if (!hasOverlayPermission) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = "Display Over Other Apps",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                PermissionIllustration(
+                    type = PermissionGuideType.FLOATING_DISPLAY,
+                    isEnabled = false,
+                    size = 56.dp
                 )
-                Text(
-                    text = if (hasOverlayPermission) {
-                        "Permission granted"
-                    } else {
-                        "Allow drawing over supported apps"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Allow Floating Display",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Let the floating bubble appear on top of other apps.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
-            if (!hasOverlayPermission) {
-                Button(onClick = onGrantPermission) {
-                    Text("Grant")
+            Spacer(modifier = Modifier.height(12.dp))
+            NumberedInstructionList(
+                steps = PermissionGuides.floatingDisplaySteps,
+                highlightColor = BrandBlue
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = onGrantPermission,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Enable Floating Display")
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp)
+                ) {
+                    Text(
+                        text = "Allow Floating Display",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Permission enabled",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-            } else if (isOverlayRunning) {
-                OutlinedButton(onClick = onToggleOverlay) {
-                    Text("Stop")
-                }
-            } else {
-                Button(onClick = onToggleOverlay) {
-                    Text("Start")
+
+                if (isOverlayRunning) {
+                    OutlinedButton(onClick = onToggleOverlay) {
+                        Text("Stop")
+                    }
+                } else {
+                    Button(onClick = onToggleOverlay) {
+                        Text("Start")
+                    }
                 }
             }
         }
@@ -397,29 +439,41 @@ private fun FloatingOverlaySettingsCard(
 private fun AccessibilityServiceSettingsCard(
     isAccessibilityEnabled: Boolean,
     isAccessibilityConnected: Boolean,
-    onOpenAccessibilitySettings: () -> Unit
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenAppSettings: () -> Unit
 ) {
+    var showRestrictedGuide by rememberSaveable { mutableStateOf(false) }
+
     SurfaceCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .weight(1f)
                     .padding(end = 12.dp)
             ) {
-                Text(
-                    text = "ReelCounter Detector",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                PermissionIllustration(
+                    type = PermissionGuideType.ACCESSIBILITY,
+                    isEnabled = isAccessibilityConnected || isAccessibilityEnabled,
+                    size = 52.dp
                 )
-                Text(
-                    text = "Observes supported app UI transitions locally",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column {
+                    Text(
+                        text = "Enable ReelCounter Accessibility",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Counts Reels & Shorts privately on your phone",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             val badgeBg = when {
@@ -455,41 +509,88 @@ private fun AccessibilityServiceSettingsCard(
         Spacer(modifier = Modifier.height(14.dp))
 
         if (!isAccessibilityConnected) {
-            Text(
-                text = "How to enable:",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "1. Tap Open Settings below.\n" +
-                    "2. Select Accessibility > Installed apps (or Downloaded apps) > ReelCounter Detector.\n" +
-                    "3. Turn on the service. On Android 14+, allow restricted settings in App Info if prompted.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            NumberedInstructionList(
+                steps = PermissionGuides.accessibilitySteps,
+                highlightColor = BrandBlue
             )
             Spacer(modifier = Modifier.height(14.dp))
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (isAccessibilityConnected) {
-                    "Active for Instagram & YouTube Shorts"
-                } else {
-                    "Enable for automatic tracking"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp)
-            )
-            Button(onClick = onOpenAccessibilitySettings) {
-                Text("Open Settings")
+            Button(
+                onClick = onOpenAccessibilitySettings,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Enable Accessibility")
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            TextButton(
+                onClick = { showRestrictedGuide = !showRestrictedGuide },
+                modifier = Modifier.align(Alignment.Start)
+            ) {
+                Text(
+                    text = if (showRestrictedGuide) {
+                        "Hide Allow Restricted Settings steps"
+                    } else {
+                        "Need Allow Restricted Settings?"
+                    }
+                )
+            }
+
+            if (showRestrictedGuide) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PermissionIllustration(
+                        type = PermissionGuideType.RESTRICTED_SETTINGS,
+                        isEnabled = false,
+                        size = 48.dp
+                    )
+                    Text(
+                        text = "Allow Restricted Settings",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                NumberedInstructionList(
+                    steps = PermissionGuides.restrictedSettingsSteps,
+                    highlightColor = BrandBlue
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "This option may not appear on every phone. If you cannot find it, return to ReelCounter.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onOpenAppSettings,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open App Settings")
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Active for Instagram & YouTube Shorts",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp)
+                )
+                OutlinedButton(onClick = onOpenAccessibilitySettings) {
+                    Text("Open Settings")
+                }
             }
         }
     }
