@@ -31,6 +31,10 @@ class YouTubeShortsDetector(
         return stateMachine.processSnapshot(snapshot)
     }
 
+    override fun setSystemOverlayPaused(paused: Boolean) {
+        stateMachine.setSystemOverlayPaused(paused)
+    }
+
     override fun reset() {
         stateMachine.reset()
     }

@@ -120,6 +120,7 @@ fun HomeScreen(
 
                 item {
                     WatchTimeMetricsGrid(
+                        selectedPeriod = uiState.selectedWatchPeriod,
                         allTimeWatchMillis = uiState.allTimeWatchDurationMillis,
                         snapshot = uiState.watchTimeAnalytics
                     )
@@ -161,34 +162,22 @@ private fun HomeTopHeader(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "ReelCounter",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = BrandViolet
-            )
-            if (todayDateLabel.isNotBlank()) {
-                Text(
-                    text = "· $todayDateLabel",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
         Text(
-            text = AppDisplayFormatter.emotionHeadline(emotion),
+            text = "ReelCounter",
             style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colorScheme.onBackground
         )
+        if (todayDateLabel.isNotBlank()) {
+            Text(
+                text = todayDateLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -241,7 +230,7 @@ private fun TodayHeroCard(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -255,19 +244,41 @@ private fun TodayHeroCard(
                             )
                         }
 
-                        Text(
-                            text = todayCount.toString(),
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Column {
+                                Text(
+                                    text = todayCount.toString(),
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Reels today",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
 
-                        Text(
-                            text = "Reels today · ${AppDisplayFormatter.formatDuration(todayWatchDurationMillis)} watched",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                            Column {
+                                Text(
+                                    text = AppDisplayFormatter.formatDuration(todayWatchDurationMillis),
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = BrandBlue
+                                )
+                                Text(
+                                    text = "Watch time",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
 
                     BrainAvatar(
@@ -364,6 +375,7 @@ private fun TodayAppBreakdownCard(
 
 @Composable
 private fun WatchTimeMetricsGrid(
+    selectedPeriod: StatsPeriod,
     allTimeWatchMillis: Long,
     snapshot: PeriodAnalyticsSnapshot
 ) {
@@ -416,18 +428,20 @@ private fun WatchTimeMetricsGrid(
                 accentColor = BrandBlue,
                 modifier = Modifier.fillMaxWidth()
             )
-            SurfaceCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
-                Text(
-                    text = "Daily Average",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = BrandViolet
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = AppDisplayFormatter.dailyAverageUnavailableMessage(snapshot.effectiveDaysInAverage),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (selectedPeriod != StatsPeriod.TODAY) {
+                SurfaceCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+                    Text(
+                        text = "Daily Average",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BrandViolet
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = AppDisplayFormatter.dailyAverageUnavailableMessage(snapshot.effectiveDaysInAverage),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

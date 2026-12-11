@@ -29,5 +29,7 @@ interface PlatformReelDetector {
         timestampMillis: Long
     ): DetectedReelSignal?
 
+    fun setSystemOverlayPaused(paused: Boolean) = Unit
+
     fun reset()
 }

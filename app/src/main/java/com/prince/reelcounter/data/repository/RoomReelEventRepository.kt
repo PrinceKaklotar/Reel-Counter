@@ -84,6 +84,26 @@ class RoomReelEventRepository(
         ).map { rows -> rows.map { it.toDomain() } }
     }
 
+    override fun observeCountInRange(
+        startInclusiveMillis: Long,
+        endExclusiveMillis: Long
+    ): Flow<Int> {
+        return reelEventDao.observeCountInRange(
+            startMillis = startInclusiveMillis,
+            endMillis = endExclusiveMillis
+        )
+    }
+
+    override fun observeAppCountsInRange(
+        startInclusiveMillis: Long,
+        endExclusiveMillis: Long
+    ): Flow<List<AppReelCount>> {
+        return reelEventDao.observeAppCountsInRange(
+            startMillis = startInclusiveMillis,
+            endMillis = endExclusiveMillis
+        ).map { rows -> rows.map { it.toDomain() } }
+    }
+
     override suspend fun clearAllEvents(): Int {
         return reelEventDao.deleteAllEvents()
     }

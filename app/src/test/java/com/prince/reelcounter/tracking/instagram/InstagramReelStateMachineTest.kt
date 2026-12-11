@@ -654,6 +654,66 @@ class InstagramReelStateMachineTest {
         assertEquals(0, sm.state.pendingPagerAdvances)
     }
 
+    @Test
+    fun quickSettingsAndNotificationShadePauseWithoutRecountingCurrentReel() {
+        val sm = InstagramReelStateMachine()
+
+        // Enter Reel 1 -> +1
+        assertNotNull(
+            sm.processSnapshot(
+                snapshot(
+                    ts = 1_000L,
+                    eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                    dominantReelToken = "hash_reel_1"
+                )
+            )
+        )
+        assertTrue(sm.isActivelyViewing)
+
+        // Open Quick Settings / Notification Shade -> pauses viewing, preserves Reel 1 state
+        sm.setSystemOverlayPaused(true)
+        assertFalse(sm.isActivelyViewing)
+        assertTrue(sm.state.isInReelsViewer)
+
+        // Events arriving while shade is open must be ignored
+        assertNull(
+            sm.processSnapshot(
+                snapshot(
+                    ts = 2_000L,
+                    eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                    isReelsViewerActive = false,
+                    dominantReelToken = null
+                )
+            )
+        )
+
+        // Close shade back to Reel 1 without scrolling -> 0 new count
+        sm.setSystemOverlayPaused(false)
+        assertTrue(sm.isActivelyViewing)
+        assertNull(
+            sm.processSnapshot(
+                snapshot(
+                    ts = 3_000L,
+                    eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                    dominantReelToken = "hash_reel_1"
+                )
+            )
+        )
+
+        // Genuine scroll to Reel 2 -> exactly +1
+        assertNotNull(
+            sm.processSnapshot(
+                snapshot(
+                    ts = 4_000L,
+                    eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                    sourceViewId = InstagramReelStateMachine.CLIPS_PAGER_VIEW_ID,
+                    pagerFromIndex = 1,
+                    dominantReelToken = "hash_reel_2"
+                )
+            )
+        )
+    }
+
     private fun snapshot(
         ts: Long,
         eventType: Int,

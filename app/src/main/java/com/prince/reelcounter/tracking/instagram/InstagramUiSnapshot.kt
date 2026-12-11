@@ -31,6 +31,7 @@ data class InstagramSessionState(
     val lastConfirmedReelToken: String? = null,
     val lastConfirmedPagerIndex: Int = -1,
     val isBottomSheetOpen: Boolean = false,
+    val isSystemOverlayPaused: Boolean = false,
     val isTransitionPending: Boolean = false,
     val pendingPagerAdvances: Int = 0
 )
@@ -51,9 +52,29 @@ class InstagramReelStateMachine {
         private set
 
     val isActivelyViewing: Boolean
-        get() = state.isInReelsViewer && !state.isBottomSheetOpen
+        get() = state.isInReelsViewer && !state.isBottomSheetOpen && !state.isSystemOverlayPaused
+
+    fun setSystemOverlayPaused(paused: Boolean) {
+        if (paused) {
+            if (state.isInReelsViewer) {
+                state = state.copy(
+                    isSystemOverlayPaused = true,
+                    isTransitionPending = false
+                )
+            }
+        } else if (state.isSystemOverlayPaused) {
+            state = state.copy(
+                isSystemOverlayPaused = false,
+                isTransitionPending = false
+            )
+        }
+    }
 
     fun processSnapshot(snapshot: InstagramUiSnapshot): DetectedReelSignal? {
+        if (state.isSystemOverlayPaused) {
+            return null
+        }
+
         if (!snapshot.isReelsViewerActive) {
             state = InstagramSessionState()
             return null

@@ -519,6 +519,61 @@ class YouTubeShortsStateMachineTest {
         assertEquals(2, signals.size)
     }
 
+    @Test
+    fun quickSettingsAndNotificationShadePauseWithoutRecountingCurrentShort() {
+        val sm = YouTubeShortsStateMachine()
+        val signals = mutableListOf<DetectedReelSignal>()
+
+        // Enter Shorts -> +1
+        sm.processSnapshot(
+            shortsSnapshot(ts = 1_000L, eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        )?.let(signals::add)
+        assertTrue(sm.isActivelyViewing)
+
+        // Partial swipe before shade opens
+        sm.processSnapshot(
+            shortsSnapshot(
+                ts = 1_500L,
+                eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                sourceViewId = YouTubeShortsStateMachine.REEL_RECYCLER_ID,
+                isRecyclerViewClass = true,
+                scrollDeltaY = 400
+            )
+        )?.let(signals::add)
+
+        // Open Quick Settings / Notification Shade -> pauses viewing, clears partial scroll, preserves session
+        sm.setSystemOverlayPaused(true)
+        assertFalse(sm.isActivelyViewing)
+        assertTrue(sm.state.isInShortsViewer)
+        assertEquals(0, sm.state.pendingScrollDeltaY)
+
+        // Events arriving while shade is open (even non-Shorts frame) must not reset or count
+        sm.processSnapshot(
+            nonShortsSnapshot(ts = 2_000L, eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        )?.let(signals::add)
+        assertTrue(sm.state.isInShortsViewer)
+
+        // Close shade without scrolling -> 0 new count
+        sm.setSystemOverlayPaused(false)
+        assertTrue(sm.isActivelyViewing)
+        sm.processSnapshot(
+            shortsSnapshot(ts = 3_000L, eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        )?.let(signals::add)
+        assertEquals(1, signals.size)
+
+        // Genuine scroll to next Short -> exactly +1
+        sm.processSnapshot(
+            shortsSnapshot(
+                ts = 4_000L,
+                eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                sourceViewId = YouTubeShortsStateMachine.REEL_RECYCLER_ID,
+                isRecyclerViewClass = true,
+                scrollDeltaY = 1600
+            )
+        )?.let(signals::add)
+        assertEquals(2, signals.size)
+    }
+
     private fun shortsSnapshot(
         ts: Long,
         eventType: Int,

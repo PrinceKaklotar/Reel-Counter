@@ -35,6 +35,7 @@ data class YouTubeSessionState(
     val isInShortsViewer: Boolean = false,
     val isEngagementPanelOpen: Boolean = false,
     val isModalSheetOpen: Boolean = false,
+    val isSystemOverlayPaused: Boolean = false,
     val recyclerHeightPx: Int = YouTubeShortsStateMachine.DEFAULT_RECYCLER_HEIGHT_PX,
     val pendingScrollDeltaY: Int = 0,
     val settleIgnoreRemainingPx: Int = 0,
@@ -57,9 +58,40 @@ class YouTubeShortsStateMachine {
         private set
 
     val isActivelyViewing: Boolean
-        get() = state.isInShortsViewer && !state.isEngagementPanelOpen && !state.isModalSheetOpen
+        get() = state.isInShortsViewer &&
+            !state.isEngagementPanelOpen &&
+            !state.isModalSheetOpen &&
+            !state.isSystemOverlayPaused
+
+    fun setSystemOverlayPaused(paused: Boolean) {
+        if (paused) {
+            if (state.isInShortsViewer) {
+                state = state.copy(
+                    isSystemOverlayPaused = true,
+                    pendingScrollDeltaY = 0,
+                    settleIgnoreRemainingPx = 0,
+                    lastScrollEventMillis = 0L,
+                    lastScrollDeltaY = 0,
+                    lastScrollSourceViewId = null
+                )
+            }
+        } else if (state.isSystemOverlayPaused) {
+            state = state.copy(
+                isSystemOverlayPaused = false,
+                pendingScrollDeltaY = 0,
+                settleIgnoreRemainingPx = 0,
+                lastScrollEventMillis = 0L,
+                lastScrollDeltaY = 0,
+                lastScrollSourceViewId = null
+            )
+        }
+    }
 
     fun processSnapshot(snapshot: YouTubeUiSnapshot): DetectedReelSignal? {
+        if (state.isSystemOverlayPaused) {
+            return null
+        }
+
         if (!snapshot.hasValidRoot) {
             return null
         }

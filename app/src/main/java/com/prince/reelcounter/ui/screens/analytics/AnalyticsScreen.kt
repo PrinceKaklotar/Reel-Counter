@@ -91,6 +91,7 @@ fun AnalyticsScreen(
             } else {
                 item {
                     AnalyticsKpiGrid(
+                        selectedPeriod = uiState.selectedPeriod,
                         periodLabel = periodLabel,
                         totalCount = uiState.totalCount,
                         snapshot = snapshot
@@ -170,6 +171,7 @@ fun AnalyticsScreen(
 
 @Composable
 private fun AnalyticsKpiGrid(
+    selectedPeriod: StatsPeriod,
     periodLabel: String,
     totalCount: Int,
     snapshot: PeriodAnalyticsSnapshot
@@ -180,16 +182,16 @@ private fun AnalyticsKpiGrid(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatMetricCard(
-                label = "$periodLabel Reels",
+                label = "Reels Watched",
                 value = totalCount.toString(),
-                subtitle = "Total watched",
+                subtitle = periodLabel,
                 accentColor = BrandViolet,
                 modifier = Modifier.weight(1f)
             )
             StatMetricCard(
-                label = "$periodLabel Watch",
+                label = "Watch Time",
                 value = AppDisplayFormatter.formatDuration(snapshot.totalWatchMillis),
-                subtitle = "Watch time",
+                subtitle = periodLabel,
                 accentColor = BrandBlue,
                 modifier = Modifier.weight(1f)
             )
@@ -215,7 +217,7 @@ private fun AnalyticsKpiGrid(
                     modifier = Modifier.weight(1f)
                 )
             }
-        } else {
+        } else if (selectedPeriod != StatsPeriod.TODAY) {
             SurfaceCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Text(
                     text = "Daily Averages",
@@ -365,7 +367,7 @@ private fun FutureAnalysisCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "If you continue scrolling at your current daily rate, you could spend around $daysPerYearFormatted days of the next year watching reels.",
+                text = "At your current pace, you'll spend about $daysPerYearFormatted days a year watching reels.",
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(14.dp)
@@ -400,7 +402,7 @@ private fun FutureAnalysisCard(
 
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            text = "Estimated from your ${projections.trackedSpanDays}-day average (${String.format(Locale.getDefault(), "%.1f", projections.avgDailyReels)} reels, ${AppDisplayFormatter.formatDuration(projections.avgDailyWatchMillis)}/day).",
+            text = "Based on your ${projections.trackedSpanDays}-day average (${String.format(Locale.getDefault(), "%.1f", projections.avgDailyReels)} reels · ${AppDisplayFormatter.formatDuration(projections.avgDailyWatchMillis)}/day).",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -427,7 +429,7 @@ private fun ProjectionRow(
         )
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "$reels est. reels",
+                text = "$reels reels",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.SemiBold,
                     fontFeatureSettings = "tnum"
@@ -435,7 +437,7 @@ private fun ProjectionRow(
                 color = BrandViolet
             )
             Text(
-                text = "~${AppDisplayFormatter.formatDuration(watchMillis)} watch time",
+                text = AppDisplayFormatter.formatDuration(watchMillis),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

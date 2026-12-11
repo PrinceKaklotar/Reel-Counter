@@ -248,6 +248,51 @@ class RoomReelEventRepositoryTest {
         j2.cancel()
     }
 
+    @Test
+    fun sleepAcrossMidnightAndWakeSignalResetsRangeQueriesWhilePreservingYesterday() = runTest {
+        val dao = FakeReelEventDao()
+        var wallMillis = ZonedDateTime.of(2026, 12, 9, 23, 55, 0, 0, zone).toInstant().toEpochMilli()
+        val timeChangeFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+        val timeChangeSource = object : SystemTimeChangeSource {
+            override val timeChanges: Flow<Unit> = timeChangeFlow
+        }
+        val calculator = TimeRangeCalculator(
+            nowMillisProvider = { wallMillis },
+            zoneProvider = { zone },
+            firstDayOfWeekProvider = { DayOfWeek.MONDAY }
+        )
+        val repository = RoomReelEventRepository(dao, calculator, timeChangeSource)
+
+        repository.recordEvent(
+            ReelEvent(
+                appPackageName = "com.instagram.android",
+                timestamp = wallMillis - 30_000L,
+                detectionMethod = "SCROLL",
+                confidence = 0.9f
+            )
+        )
+
+        val dec9Range = calculator.rangeFor(StatsPeriod.TODAY)!!
+        assertEquals(1, repository.observeCountInRange(dec9Range.startInclusiveMillis, dec9Range.endExclusiveMillis).first())
+        assertEquals(1, repository.observeAppCountsInRange(dec9Range.startInclusiveMillis, dec9Range.endExclusiveMillis).first().first().count)
+
+        var latestToday = -1
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            repository.observeCountForPeriod(StatsPeriod.TODAY).collect { latestToday = it }
+        }
+        assertEquals(1, latestToday)
+
+        // Simulate phone sleeping past midnight (no delay advancement) and waking at 8:00 AM Dec 10
+        wallMillis = ZonedDateTime.of(2026, 12, 10, 8, 0, 0, 0, zone).toInstant().toEpochMilli()
+        timeChangeFlow.tryEmit(Unit)
+        runCurrent()
+
+        assertEquals(0, latestToday)
+        assertEquals(1, repository.observeCountForPeriod(StatsPeriod.ALL_TIME).first())
+
+        job.cancel()
+    }
+
     private class FakeReelEventDao : ReelEventDao {
         private var nextId = 1L
         private val eventsFlow = MutableStateFlow<List<ReelEventEntity>>(emptyList())

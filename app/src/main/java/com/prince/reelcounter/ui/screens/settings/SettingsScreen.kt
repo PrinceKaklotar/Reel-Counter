@@ -311,7 +311,7 @@ private fun FloatingOverlaySettingsCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Shown in Instagram, YouTube, and Facebook. Drag to move or tap for stats.",
+                        text = "Visible in Instagram, YouTube, and Facebook",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -367,9 +367,9 @@ private fun FloatingOverlaySettingsCard(
                 )
                 Text(
                     text = if (hasOverlayPermission) {
-                        "Overlay permission granted"
+                        "Permission granted"
                     } else {
-                        "Required to float the brain widget above supported apps"
+                        "Allow drawing over supported apps"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -454,21 +454,22 @@ private fun AccessibilityServiceSettingsCard(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Spacer(modifier = Modifier.height(14.dp))
 
-        Text(
-            text = "How to enable:",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "1. Tap Open Settings below.\n" +
-                "2. Select Accessibility > Installed apps (or Downloaded apps) > ReelCounter Detector.\n" +
-                "3. Turn on the service. On Android 14+, allow restricted settings in App Info if prompted.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
+        if (!isAccessibilityConnected) {
+            Text(
+                text = "How to enable:",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "1. Tap Open Settings below.\n" +
+                    "2. Select Accessibility > Installed apps (or Downloaded apps) > ReelCounter Detector.\n" +
+                    "3. Turn on the service. On Android 14+, allow restricted settings in App Info if prompted.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -477,9 +478,9 @@ private fun AccessibilityServiceSettingsCard(
         ) {
             Text(
                 text = if (isAccessibilityConnected) {
-                    "Service active — Instagram & YouTube Shorts tracking enabled"
+                    "Active for Instagram & YouTube Shorts"
                 } else {
-                    "Enable service for automatic Reels & Shorts tracking"
+                    "Enable for automatic tracking"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

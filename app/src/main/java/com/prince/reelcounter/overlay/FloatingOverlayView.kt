@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -33,6 +34,7 @@ class FloatingOverlayView(
     context: Context,
     private val onDragDelta: (dx: Float, dy: Float) -> Unit,
     private val onDragStart: () -> Unit,
+    private val onDragEnd: () -> Unit = {},
     private val onPanelVisibilityChanged: (isOpen: Boolean) -> Unit
 ) : LinearLayout(context) {
 
@@ -58,6 +60,8 @@ class FloatingOverlayView(
     private var lastRawX = 0f
     private var lastRawY = 0f
     private var isDragging = false
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var touchHandlersAttached = false
 
     init {
         orientation = VERTICAL
@@ -173,7 +177,9 @@ class FloatingOverlayView(
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         )
 
-        addViewsInPlacementOrder()
+        val pillLp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+        addView(brainPillContainer, pillLp)
+        placeInfoPanelRelativeToPill()
         attachTouchHandlers()
     }
 
@@ -200,18 +206,22 @@ class FloatingOverlayView(
     fun setPanelAbove(above: Boolean) {
         if (preferPanelAbove == above) return
         preferPanelAbove = above
-        addViewsInPlacementOrder()
+        placeInfoPanelRelativeToPill()
     }
 
     fun currentPillTopOffset(): Int {
         return if (isPanelOpen && preferPanelAbove) brainPillContainer.top else 0
     }
 
+    fun isCurrentlyDragging(): Boolean = isDragging
+
     fun collapsePanel() {
         if (!isPanelOpen) return
         isPanelOpen = false
         isDragging = false
+        activePointerId = MotionEvent.INVALID_POINTER_ID
         infoPanelContainer.animate().cancel()
+        infoPanelContainer.alpha = 1f
         infoPanelContainer.visibility = GONE
         onPanelVisibilityChanged(false)
     }
@@ -219,12 +229,15 @@ class FloatingOverlayView(
     fun collapsePanelWithoutCallback() {
         isPanelOpen = false
         isDragging = false
+        activePointerId = MotionEvent.INVALID_POINTER_ID
         infoPanelContainer.animate().cancel()
+        infoPanelContainer.alpha = 1f
         infoPanelContainer.visibility = GONE
     }
 
     override fun onDetachedFromWindow() {
         isDragging = false
+        activePointerId = MotionEvent.INVALID_POINTER_ID
         infoPanelContainer.animate().cancel()
         super.onDetachedFromWindow()
     }
@@ -240,31 +253,39 @@ class FloatingOverlayView(
                 .setDuration(150L)
                 .start()
         } else {
+            infoPanelContainer.alpha = 1f
             infoPanelContainer.visibility = GONE
         }
         onPanelVisibilityChanged(isPanelOpen)
     }
 
-    private fun addViewsInPlacementOrder() {
-        removeAllViews()
+    private fun placeInfoPanelRelativeToPill() {
         val panelWidthPx = dpToPx(244f)
         val gapPx = dpToPx(8f)
-        val pillLp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-        val panelLp = LayoutParams(panelWidthPx, LayoutParams.WRAP_CONTENT)
-
+        val panelLp = LayoutParams(panelWidthPx, LayoutParams.WRAP_CONTENT).apply {
+            if (preferPanelAbove) {
+                bottomMargin = gapPx
+                topMargin = 0
+            } else {
+                topMargin = gapPx
+                bottomMargin = 0
+            }
+        }
+        // Only reposition the info panel so brainPillContainer stays continuously attached.
+        if (infoPanelContainer.parent === this) {
+            removeView(infoPanelContainer)
+        }
         if (preferPanelAbove) {
-            panelLp.bottomMargin = gapPx
-            addView(infoPanelContainer, panelLp)
-            addView(brainPillContainer, pillLp)
+            addView(infoPanelContainer, 0, panelLp)
         } else {
-            panelLp.topMargin = gapPx
-            addView(brainPillContainer, pillLp)
             addView(infoPanelContainer, panelLp)
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachTouchHandlers() {
+        if (touchHandlersAttached) return
+        touchHandlersAttached = true
         // Tapping outside the window (or on transparent container space) closes the panel.
         setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -313,6 +334,7 @@ class FloatingOverlayView(
         override fun onTouch(v: View, event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    activePointerId = event.getPointerId(0)
                     downRawX = event.rawX
                     downRawY = event.rawY
                     lastRawX = event.rawX
@@ -322,30 +344,69 @@ class FloatingOverlayView(
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val totalDx = event.rawX - downRawX
-                    val totalDy = event.rawY - downRawY
+                    if (activePointerId == MotionEvent.INVALID_POINTER_ID) return false
+                    val pointerIndex = event.findPointerIndex(activePointerId)
+                    if (pointerIndex < 0) return false
+                    val rawX = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        event.getRawX(pointerIndex)
+                    } else {
+                        event.rawX
+                    }
+                    val rawY = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        event.getRawY(pointerIndex)
+                    } else {
+                        event.rawY
+                    }
+
+                    val totalDx = rawX - downRawX
+                    val totalDy = rawY - downRawY
                     if (!isDragging && hypot(totalDx, totalDy) > touchSlop) {
                         isDragging = true
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
                     }
-                    val stepDx = event.rawX - lastRawX
-                    val stepDy = event.rawY - lastRawY
-                    lastRawX = event.rawX
-                    lastRawY = event.rawY
+                    val stepDx = rawX - lastRawX
+                    val stepDy = rawY - lastRawY
+                    lastRawX = rawX
+                    lastRawY = rawY
                     if (isDragging && (stepDx != 0f || stepDy != 0f)) {
                         onDragDelta(stepDx, stepDy)
                     }
                     return true
                 }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    val actionIndex = event.actionIndex
+                    val liftedPointerId = event.getPointerId(actionIndex)
+                    if (liftedPointerId == activePointerId) {
+                        val wasDragging = isDragging
+                        isDragging = false
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        if (wasDragging) {
+                            onDragEnd()
+                        }
+                    }
+                    return true
+                }
                 MotionEvent.ACTION_UP -> {
                     val wasDragging = isDragging
+                    val hadPointer = activePointerId != MotionEvent.INVALID_POINTER_ID
                     isDragging = false
-                    if (!wasDragging) {
-                        onTap?.invoke()
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    if (hadPointer) {
+                        if (!wasDragging) {
+                            onTap?.invoke()
+                        } else {
+                            onDragEnd()
+                        }
                     }
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    val wasDragging = isDragging
                     isDragging = false
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    if (wasDragging) {
+                        onDragEnd()
+                    }
                     return true
                 }
             }

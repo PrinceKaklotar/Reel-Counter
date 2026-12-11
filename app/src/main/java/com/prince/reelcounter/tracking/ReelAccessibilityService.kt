@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +14,7 @@ import android.os.PowerManager
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.content.ContextCompat
 import com.prince.reelcounter.ReelCounterApplication
 import com.prince.reelcounter.model.ReelEvent
@@ -34,6 +36,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingWindowSettleRunnable: Runnable? = null
     private var currentActivePackage: String? = null
+    private var isPausedBySystemUi: Boolean = false
     private var isScreenReceiverRegistered: Boolean = false
     private var lastKnownScreenUnlocked: Boolean = true
 
@@ -73,27 +76,54 @@ class ReelAccessibilityService : AccessibilityService() {
             return
         }
 
-        val packageName = accessibilityEvent.packageName?.toString()
         val visController = visibilityController()
         val interactiveAndUnlocked = isDeviceInteractiveAndUnlocked()
-        if (interactiveAndUnlocked && !lastKnownScreenUnlocked) {
+        if (!interactiveAndUnlocked) {
+            lastKnownScreenUnlocked = false
+            visController?.setScreenUnlocked(false)
+            pauseTrackingForSystemUi(visController)
+            return
+        }
+        if (!lastKnownScreenUnlocked) {
             lastKnownScreenUnlocked = true
             visController?.setScreenUnlocked(true)
             appContainer()?.watchTimeTracker?.onScreenInteractive()
         }
 
-        // Non-supported packages (including ReelCounter, Launcher, WhatsApp, Chrome, GPay, Settings)
+        if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            syncOverlayForegroundFromActiveWindow()
+            return
+        }
+
+        val packageName = accessibilityEvent.packageName?.toString()
+
+        // Non-supported packages (including ReelCounter, Launcher, WhatsApp, Chrome, GPay, Settings, SystemUI)
         if (!SupportedApps.isSupported(packageName)) {
             handleNonDetectorPackageEvent(eventType, accessibilityEvent, packageName, visController)
             return
         }
 
         val activePkg = packageName!!
+        val evaluation = evaluateForegroundWindow(visController)
+        if (evaluation.hasBlockingSystemWindow || evaluation.foregroundPackage != activePkg) {
+            val fgPkg = evaluation.foregroundPackage
+            if (evaluation.hasBlockingSystemWindow || fgPkg == null || fgPkg == SYSTEM_UI_PACKAGE) {
+                pauseTrackingForSystemUi(visController)
+            } else if (visController?.isAllowedOverlayPackage(fgPkg) == false) {
+                handleUnsupportedActiveWindow(fgPkg, visController)
+            }
+            return
+        }
+
         val rootNode = runCatching { rootInActiveWindow }.getOrNull()
         val rootPkg = rootNode?.packageName?.toString()
-        if (rootPkg != null && visController?.isAllowedOverlayPackage(rootPkg) == false) {
-            rootNode.recycleCompat()
-            handleUnsupportedActiveWindow(rootPkg, visController)
+        if (rootPkg != activePkg || visController?.isAllowedOverlayPackage(rootPkg) == false) {
+            rootNode?.recycleCompat()
+            if (rootPkg == null || rootPkg == SYSTEM_UI_PACKAGE) {
+                pauseTrackingForSystemUi(visController)
+            } else if (visController?.isAllowedOverlayPackage(rootPkg) == false) {
+                handleUnsupportedActiveWindow(rootPkg, visController)
+            }
             return
         }
 
@@ -101,18 +131,19 @@ class ReelAccessibilityService : AccessibilityService() {
         appContainer()?.systemTimeChangeSource?.notifyTimeChange()
         visController?.setAccessibilityAllowedForeground(true)
 
-        // Facebook is allowed for overlay visibility only; do not track Reels/watch time yet.
+        // Facebook is allowed for overlay visibility only; do not track Reels/watch time.
         if (activePkg == SupportedApps.FACEBOOK_PACKAGE) {
-            rootNode?.recycleCompat()
+            rootNode.recycleCompat()
             updateActivePackageIfNeeded(activePkg, eventType)
             return
         }
 
         updateActivePackageIfNeeded(activePkg, eventType)
+        resumeTrackingFromSystemUi(activePkg)
 
         val detector = appContainer()?.platformDetectors?.get(activePkg)
         if (detector == null) {
-            rootNode?.recycleCompat()
+            rootNode.recycleCompat()
             return
         }
 
@@ -123,7 +154,7 @@ class ReelAccessibilityService : AccessibilityService() {
                 timestampMillis = System.currentTimeMillis()
             )
         } finally {
-            rootNode?.recycleCompat()
+            rootNode.recycleCompat()
         }
 
         appContainer()?.watchTimeTracker?.onViewerStateChanged(
@@ -155,6 +186,7 @@ class ReelAccessibilityService : AccessibilityService() {
 
     private fun isRelevantEventType(eventType: Int): Boolean {
         return eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
             eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
     }
@@ -165,32 +197,68 @@ class ReelAccessibilityService : AccessibilityService() {
         packageName: String?,
         visController: DefaultOverlayVisibilityController?
     ) {
-        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val activeWindowPkg = readActiveWindowPackageName()
-
-        // Fullscreen system windows (notification shade, lockscreen, recents) should hide
-        // the overlay immediately without waiting for active window transitions.
-        if (packageName == SYSTEM_UI_PACKAGE && accessibilityEvent.isFullScreen) {
-            handleUnsupportedActiveWindow(packageName, visController)
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // If overlay is currently visible and an unsupported non-SystemUI app is active/scrolling,
+            // verify the foreground window so missed transitions still hide cleanly.
+            if (visController?.shouldShowOverlay?.value == true && packageName != SYSTEM_UI_PACKAGE) {
+                val evaluation = evaluateForegroundWindow(visController)
+                val fgPkg = evaluation.foregroundPackage
+                if (evaluation.hasBlockingSystemWindow || fgPkg == null || fgPkg == SYSTEM_UI_PACKAGE) {
+                    pauseTrackingForSystemUi(visController)
+                } else if (!visController.isAllowedOverlayPackage(fgPkg)) {
+                    handleUnsupportedActiveWindow(fgPkg, visController)
+                }
+            }
             return
         }
 
-        // Unsupported app: inspect only foreground package name (no node traversal/text/logging).
-        if (activeWindowPkg == null || visController?.isAllowedOverlayPackage(activeWindowPkg) == false) {
-            handleUnsupportedActiveWindow(activeWindowPkg ?: packageName, visController)
-        } else {
-            // Window transition animations may briefly keep the outgoing window as rootInActiveWindow.
-            // Re-check once settled so Launcher/WhatsApp/Chrome/GPay/Settings/ReelCounter hide cleanly.
-            scheduleWindowSettleCheck(visController)
+        // Fullscreen system windows (notification shade, quick settings, lockscreen) pause
+        // tracking and hide the overlay immediately without resetting current reel state.
+        if (packageName == SYSTEM_UI_PACKAGE && accessibilityEvent.isFullScreen) {
+            pauseTrackingForSystemUi(visController)
+            return
+        }
+
+        val evaluation = evaluateForegroundWindow(visController)
+        val activeWindowPkg = evaluation.foregroundPackage
+
+        when {
+            evaluation.hasBlockingSystemWindow || activeWindowPkg == SYSTEM_UI_PACKAGE -> {
+                pauseTrackingForSystemUi(visController)
+            }
+            activeWindowPkg == null -> {
+                if (packageName == SYSTEM_UI_PACKAGE) {
+                    pauseTrackingForSystemUi(visController)
+                } else {
+                    handleUnsupportedActiveWindow(packageName, visController)
+                }
+            }
+            visController?.isAllowedOverlayPackage(activeWindowPkg) == false -> {
+                handleUnsupportedActiveWindow(activeWindowPkg, visController)
+            }
+            else -> {
+                // Window transition animations may briefly keep the outgoing window as rootInActiveWindow.
+                // Re-check once settled so Launcher/WhatsApp/Chrome/GPay/Settings/ReelCounter/Shade hide cleanly.
+                scheduleWindowSettleCheck(visController)
+            }
         }
     }
 
     private fun scheduleWindowSettleCheck(visController: DefaultOverlayVisibilityController?) {
         cancelPendingWindowSettleCheck()
         val runnable = Runnable {
-            val settledPkg = readActiveWindowPackageName()
-            if (settledPkg == null || visController?.isAllowedOverlayPackage(settledPkg) == false) {
-                handleUnsupportedActiveWindow(settledPkg, visController)
+            val evaluation = evaluateForegroundWindow(visController)
+            val settledPkg = evaluation.foregroundPackage
+            when {
+                evaluation.hasBlockingSystemWindow || settledPkg == SYSTEM_UI_PACKAGE -> {
+                    pauseTrackingForSystemUi(visController)
+                }
+                settledPkg == null -> {
+                    pauseTrackingForSystemUi(visController)
+                }
+                visController?.isAllowedOverlayPackage(settledPkg) == false -> {
+                    handleUnsupportedActiveWindow(settledPkg, visController)
+                }
             }
         }
         pendingWindowSettleRunnable = runnable
@@ -203,11 +271,42 @@ class ReelAccessibilityService : AccessibilityService() {
         pendingWindowSettleRunnable = null
     }
 
+    private fun pauseTrackingForSystemUi(visController: DefaultOverlayVisibilityController?) {
+        cancelPendingWindowSettleCheck()
+        visController?.setAccessibilityAllowedForeground(
+            allowed = false,
+            clearReelCounterForeground = true
+        )
+        val activePkg = currentActivePackage ?: return
+        if (!isPausedBySystemUi) {
+            isPausedBySystemUi = true
+            appContainer()?.platformDetectors?.get(activePkg)?.setSystemOverlayPaused(true)
+            appContainer()?.watchTimeTracker?.onViewerStateChanged(
+                appPackageName = activePkg,
+                isActivelyViewing = false
+            )
+            Log.d(TAG, "Paused tracking during SystemUI overlay for $activePkg")
+        }
+    }
+
+    private fun resumeTrackingFromSystemUi(activePkg: String) {
+        if (!isPausedBySystemUi) return
+        isPausedBySystemUi = false
+        val detector = appContainer()?.platformDetectors?.get(activePkg)
+        detector?.setSystemOverlayPaused(false)
+        appContainer()?.watchTimeTracker?.onViewerStateChanged(
+            appPackageName = activePkg,
+            isActivelyViewing = detector?.isActivelyViewing == true && isDeviceInteractiveAndUnlocked()
+        )
+        Log.d(TAG, "Resumed tracking after SystemUI overlay for $activePkg")
+    }
+
     private fun handleUnsupportedActiveWindow(
         activeWindowPkg: String?,
         visController: DefaultOverlayVisibilityController?
     ) {
         cancelPendingWindowSettleCheck()
+        isPausedBySystemUi = false
         visController?.setAccessibilityAllowedForeground(
             allowed = false,
             clearReelCounterForeground = activeWindowPkg != null && activeWindowPkg != this.packageName
@@ -216,6 +315,7 @@ class ReelAccessibilityService : AccessibilityService() {
     }
 
     private fun resetCurrentTrackedPackageIfAny() {
+        isPausedBySystemUi = false
         val previousPkg = currentActivePackage ?: return
         appContainer()?.platformDetectors?.get(previousPkg)?.reset()
         currentActivePackage = null
@@ -228,6 +328,7 @@ class ReelAccessibilityService : AccessibilityService() {
         val shouldUpdate = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             currentActivePackage != packageName
         if (shouldUpdate && currentActivePackage != packageName) {
+            isPausedBySystemUi = false
             currentActivePackage?.let { previousPkg ->
                 appContainer()?.platformDetectors?.get(previousPkg)?.reset()
                 appContainer()?.watchTimeTracker?.onAppLeft(previousPkg)
@@ -262,8 +363,13 @@ class ReelAccessibilityService : AccessibilityService() {
     }
 
     private fun syncOverlayForegroundFromActiveWindow(): String? {
-        val activeWindowPkg = readActiveWindowPackageName() ?: return null
-        val visController = visibilityController() ?: return activeWindowPkg
+        val visController = visibilityController() ?: return readActiveWindowPackageName()
+        val evaluation = evaluateForegroundWindow(visController)
+        val activeWindowPkg = evaluation.foregroundPackage
+        if (evaluation.hasBlockingSystemWindow || activeWindowPkg == null || activeWindowPkg == SYSTEM_UI_PACKAGE) {
+            pauseTrackingForSystemUi(visController)
+            return activeWindowPkg
+        }
         if (activeWindowPkg == this.packageName) {
             resetCurrentTrackedPackageIfAny()
             visController.setAccessibilityAllowedForeground(
@@ -279,9 +385,101 @@ class ReelAccessibilityService : AccessibilityService() {
         )
         if (!allowed) {
             resetCurrentTrackedPackageIfAny()
+        } else {
+            if (currentActivePackage != null && currentActivePackage != activeWindowPkg) {
+                resetCurrentTrackedPackageIfAny()
+            } else if (currentActivePackage == activeWindowPkg && readActiveWindowPackageName() == activeWindowPkg) {
+                resumeTrackingFromSystemUi(activeWindowPkg)
+            }
         }
         return activeWindowPkg
     }
+
+    private fun evaluateForegroundWindow(
+        visController: DefaultOverlayVisibilityController?
+    ): ForegroundWindowEvaluation {
+        val rootPkg = readActiveWindowPackageName()
+        val interactiveWindows = runCatching { windows }.getOrNull().orEmpty()
+        if (interactiveWindows.isEmpty()) {
+            return ForegroundWindowEvaluation(
+                foregroundPackage = rootPkg,
+                hasBlockingSystemWindow = rootPkg == SYSTEM_UI_PACKAGE
+            )
+        }
+
+        val screenBounds = resources.displayMetrics
+        val blockingHeightThreshold = (screenBounds.heightPixels * 0.25f).toInt().coerceAtLeast(160)
+        val blockingWidthThreshold = (screenBounds.widthPixels * 0.5f).toInt().coerceAtLeast(160)
+        val rect = Rect()
+
+        var focusedAppPkg: String? = null
+        var topAppPkg: String? = null
+        var topAppLayer = Int.MIN_VALUE
+        var hasBlockingSystemUi = false
+
+        for (window in interactiveWindows) {
+            val windowType = window.type
+            if (windowType == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY ||
+                windowType == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+            ) {
+                continue
+            }
+
+            val windowPkg = readWindowPackageName(window)
+            // Ignore our own non-focusable floating overlay window when inspecting windows.
+            if (windowPkg == this.packageName && windowType != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                continue
+            }
+
+            if (windowType == AccessibilityWindowInfo.TYPE_SYSTEM) {
+                window.getBoundsInScreen(rect)
+                val isLargeOverlay = rect.height() > blockingHeightThreshold && rect.width() >= blockingWidthThreshold
+                val isFocusedSystem = window.isFocused || window.isActive
+                if ((windowPkg == SYSTEM_UI_PACKAGE || windowPkg == null) &&
+                    (isFocusedSystem || isLargeOverlay)
+                ) {
+                    hasBlockingSystemUi = true
+                }
+                continue
+            }
+
+            if (windowType == AccessibilityWindowInfo.TYPE_APPLICATION && !windowPkg.isNullOrBlank()) {
+                if (window.isFocused || window.isActive) {
+                    focusedAppPkg = windowPkg
+                }
+                if (window.layer >= topAppLayer) {
+                    topAppLayer = window.layer
+                    topAppPkg = windowPkg
+                }
+            }
+        }
+
+        val resolvedPkg = focusedAppPkg ?: rootPkg ?: topAppPkg
+        if (rootPkg != null && visController?.isAllowedOverlayPackage(rootPkg) == false) {
+            return ForegroundWindowEvaluation(
+                foregroundPackage = rootPkg,
+                hasBlockingSystemWindow = hasBlockingSystemUi || rootPkg == SYSTEM_UI_PACKAGE
+            )
+        }
+        return ForegroundWindowEvaluation(
+            foregroundPackage = resolvedPkg,
+            hasBlockingSystemWindow = hasBlockingSystemUi || resolvedPkg == SYSTEM_UI_PACKAGE
+        )
+    }
+
+    private fun readWindowPackageName(window: AccessibilityWindowInfo): String? {
+        val root = runCatching { window.root }.getOrNull() ?: return null
+        return try {
+            root.packageName?.toString()
+        } finally {
+            root.recycleCompat()
+        }
+    }
+
+    private data class ForegroundWindowEvaluation(
+        val foregroundPackage: String?,
+        val hasBlockingSystemWindow: Boolean
+    )
 
     private fun readActiveWindowPackageName(): String? {
         val rootNode = runCatching { rootInActiveWindow }.getOrNull() ?: return null
@@ -353,6 +551,7 @@ class ReelAccessibilityService : AccessibilityService() {
 
     private fun clearState(reason: String) {
         cancelPendingWindowSettleCheck()
+        isPausedBySystemUi = false
         currentActivePackage = null
         appContainer()?.platformDetectors?.values?.forEach { it.reset() }
         appContainer()?.watchTimeTracker?.onServiceDisconnected()
