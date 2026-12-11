@@ -17,13 +17,31 @@ import com.prince.reelcounter.ui.screens.settings.SettingsViewModel
 object AppViewModelProvider {
     val Factory: ViewModelProvider.Factory = viewModelFactory {
         initializer {
-            HomeViewModel(reelCounterApplication().container.reelEventRepository)
+            val container = reelCounterApplication().container
+            HomeViewModel(
+                reelEventRepository = container.reelEventRepository,
+                watchTimeRepository = container.watchTimeRepository,
+                timeRangeCalculator = container.timeRangeCalculator,
+                systemTimeChangeSource = container.systemTimeChangeSource
+            )
         }
         initializer {
-            AnalyticsViewModel(reelCounterApplication().container.reelEventRepository)
+            val container = reelCounterApplication().container
+            AnalyticsViewModel(
+                reelEventRepository = container.reelEventRepository,
+                watchTimeRepository = container.watchTimeRepository,
+                timeRangeCalculator = container.timeRangeCalculator,
+                systemTimeChangeSource = container.systemTimeChangeSource
+            )
         }
         initializer {
-            HistoryViewModel(reelCounterApplication().container.reelEventRepository)
+            val container = reelCounterApplication().container
+            HistoryViewModel(
+                reelEventRepository = container.reelEventRepository,
+                watchTimeRepository = container.watchTimeRepository,
+                timeRangeCalculator = container.timeRangeCalculator,
+                systemTimeChangeSource = container.systemTimeChangeSource
+            )
         }
         initializer {
             val container = reelCounterApplication().container

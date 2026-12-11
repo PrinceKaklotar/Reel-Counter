@@ -15,6 +15,9 @@ class YouTubeShortsDetector(
 
     override val supportedPackageName: String = SupportedApps.YOUTUBE_PACKAGE
 
+    override val isActivelyViewing: Boolean
+        get() = stateMachine.isActivelyViewing
+
     override fun onAccessibilityEvent(
         event: AccessibilityEvent,
         rootNode: AccessibilityNodeInfo?,

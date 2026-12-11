@@ -56,6 +56,9 @@ class YouTubeShortsStateMachine {
     var state: YouTubeSessionState = YouTubeSessionState()
         private set
 
+    val isActivelyViewing: Boolean
+        get() = state.isInShortsViewer && !state.isEngagementPanelOpen && !state.isModalSheetOpen
+
     fun processSnapshot(snapshot: YouTubeUiSnapshot): DetectedReelSignal? {
         if (!snapshot.hasValidRoot) {
             return null

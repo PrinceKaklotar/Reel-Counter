@@ -20,6 +20,9 @@ data class DetectedReelSignal(
 interface PlatformReelDetector {
     val supportedPackageName: String
 
+    val isActivelyViewing: Boolean
+        get() = false
+
     fun onAccessibilityEvent(
         event: AccessibilityEvent,
         rootNode: AccessibilityNodeInfo?,

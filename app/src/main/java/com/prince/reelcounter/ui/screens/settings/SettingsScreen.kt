@@ -114,22 +114,15 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "Floating overlay, local storage, and detector readiness",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
 
             item {
-                SectionHeader(title = "Floating Eye Overlay")
+                SectionHeader(title = "Floating Brain Overlay")
             }
 
             item {
@@ -188,7 +181,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "All reel events stay in your local SQLite Room database. No cloud sync or external APIs.",
+                                text = "Your counts and watch time stay stored locally on this phone.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -283,25 +276,6 @@ fun SettingsScreen(
                     }
                 }
             }
-
-            item {
-                SurfaceCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Text(
-                        text = "ReelCounter MVP",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Automatic accessibility-based detection modules will be integrated in the next stage.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
         }
     }
 }
@@ -325,19 +299,19 @@ private fun FloatingOverlaySettingsCard(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_eye_notification),
+                    painter = painterResource(id = R.drawable.ic_brain_notification),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
                 Column {
                     Text(
-                        text = "Minimal Floating Widget",
+                        text = "Floating Brain Widget",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Drag to move, tap to expand or collapse",
+                        text = "Shown in Instagram, YouTube, and Facebook. Drag to move or tap for stats.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -395,7 +369,7 @@ private fun FloatingOverlaySettingsCard(
                     text = if (hasOverlayPermission) {
                         "Overlay permission granted"
                     } else {
-                        "Required to float the eye widget above other apps"
+                        "Required to float the brain widget above supported apps"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -503,9 +477,9 @@ private fun AccessibilityServiceSettingsCard(
         ) {
             Text(
                 text = if (isAccessibilityConnected) {
-                    "Service active — Instagram detection enabled"
+                    "Service active — Instagram & YouTube Shorts tracking enabled"
                 } else {
-                    "Enable service for automatic Instagram detection"
+                    "Enable service for automatic Reels & Shorts tracking"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

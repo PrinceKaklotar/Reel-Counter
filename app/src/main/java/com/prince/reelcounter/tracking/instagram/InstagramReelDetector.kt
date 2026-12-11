@@ -15,6 +15,9 @@ class InstagramReelDetector(
 
     override val supportedPackageName: String = SupportedApps.INSTAGRAM_PACKAGE
 
+    override val isActivelyViewing: Boolean
+        get() = stateMachine.isActivelyViewing
+
     override fun onAccessibilityEvent(
         event: AccessibilityEvent,
         rootNode: AccessibilityNodeInfo?,

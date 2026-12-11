@@ -129,17 +129,19 @@ class ReelCounterViewModelsTest {
             viewModel.uiState.collect()
         }
 
-        assertEquals(2, viewModel.uiState.value.events.size)
+        assertEquals(2, viewModel.uiState.value.dailySummaries.size)
+        assertEquals(2, viewModel.uiState.value.totalReels)
 
         viewModel.selectAppFilter("com.facebook.katana")
-        assertEquals(1, viewModel.uiState.value.events.size)
+        assertEquals(1, viewModel.uiState.value.dailySummaries.size)
+        assertEquals(1, viewModel.uiState.value.totalReels)
         assertEquals("com.facebook.katana", viewModel.uiState.value.selectedAppPackage)
 
         // Switching to TODAY drops com.facebook.katana since it wasn't watched today
         viewModel.selectPeriod(StatsPeriod.TODAY)
         assertNull(viewModel.uiState.value.selectedAppPackage)
-        assertEquals(1, viewModel.uiState.value.events.size)
-        assertEquals("com.instagram.android", viewModel.uiState.value.events.first().appPackageName)
+        assertEquals(1, viewModel.uiState.value.dailySummaries.size)
+        assertEquals(1, viewModel.uiState.value.dailySummaries.first().instagramReels)
 
         job.cancel()
     }

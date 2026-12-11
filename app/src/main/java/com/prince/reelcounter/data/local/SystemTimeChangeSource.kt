@@ -10,9 +10,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.shareIn
 
 /**
@@ -21,6 +23,11 @@ import kotlinx.coroutines.flow.shareIn
  */
 interface SystemTimeChangeSource {
     val timeChanges: Flow<Unit>
+
+    /**
+     * Requests collectors to re-check current date/time boundaries (for example after wake or midnight).
+     */
+    fun notifyTimeChange() = Unit
 }
 
 /**
@@ -32,7 +39,7 @@ object NoOpSystemTimeChangeSource : SystemTimeChangeSource {
 
 /**
  * Android [BroadcastReceiver]-backed [SystemTimeChangeSource] listening for OS date, time,
- * timezone, and screen-on broadcasts while collectors are active.
+ * timezone, unlock, and screen-on broadcasts while collectors are active.
  */
 class AndroidSystemTimeChangeSource(
     context: Context,
@@ -40,34 +47,43 @@ class AndroidSystemTimeChangeSource(
 ) : SystemTimeChangeSource {
 
     private val appContext = context.applicationContext
+    private val manualTriggers = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
 
-    override val timeChanges: Flow<Unit> = callbackFlow {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                trySend(Unit)
+    override val timeChanges: Flow<Unit> = merge(
+        manualTriggers,
+        callbackFlow {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    trySend(Unit)
+                }
+            }
+
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_DATE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+
+            awaitClose {
+                runCatching { appContext.unregisterReceiver(receiver) }
             }
         }
-
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_DATE_CHANGED)
-            addAction(Intent.ACTION_TIME_CHANGED)
-            addAction(Intent.ACTION_TIMEZONE_CHANGED)
-            addAction(Intent.ACTION_SCREEN_ON)
-        }
-
-        ContextCompat.registerReceiver(
-            appContext,
-            receiver,
-            filter,
-            ContextCompat.RECEIVER_EXPORTED
-        )
-
-        awaitClose {
-            runCatching { appContext.unregisterReceiver(receiver) }
-        }
-    }.shareIn(
+    ).shareIn(
         scope = scope,
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         replay = 0
     )
+
+    override fun notifyTimeChange() {
+        manualTriggers.tryEmit(Unit)
+    }
 }

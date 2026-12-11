@@ -2,31 +2,45 @@ package com.prince.reelcounter.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val ObsidianBackground = Color(0xFF0A0D14)
-val ObsidianSurface = Color(0xFF111622)
-val ObsidianSurfaceContainerLow = Color(0xFF151B29)
-val ObsidianSurfaceContainer = Color(0xFF192030)
-val ObsidianSurfaceContainerHigh = Color(0xFF212A3E)
-val ObsidianSurfaceVariant = Color(0xFF232B3E)
-val ObsidianOutline = Color(0xFF33415C)
-val ObsidianOutlineVariant = Color(0xFF263044)
+// Core deep-obsidian & dark-navy surfaces
+val ObsidianBackground = Color(0xFF070912)
+val ObsidianSurface = Color(0xFF0C0F1D)
+val ObsidianSurfaceContainerLow = Color(0xFF101426)
+val ObsidianSurfaceContainer = Color(0xFF151A30)
+val ObsidianSurfaceContainerHigh = Color(0xFF1C223D)
+val ObsidianSurfaceVariant = Color(0xFF232948)
+val ObsidianOutline = Color(0xFF343D66)
+val ObsidianOutlineVariant = Color(0xFF232A4A)
 
-val TextPrimary = Color(0xFFF1F5F9)
-val TextSecondary = Color(0xFF94A3B8)
+// Text hierarchy
+val TextPrimary = Color(0xFFF4F6FC)
+val TextSecondary = Color(0xFF96A2C4)
+val TextMuted = Color(0xFF6B779B)
 
-val AccentIndigo = Color(0xFF818CF8)
-val OnAccentIndigo = Color(0xFF0E1330)
-val AccentIndigoContainer = Color(0xFF252E5B)
-val OnAccentIndigoContainer = Color(0xFFE0E7FF)
+// Primary violet/purple, secondary sky-blue, tertiary pink accents
+val BrandViolet = Color(0xFF9D7AFF)
+val BrandPurple = Color(0xFF7C3AED)
+val BrandPink = Color(0xFFF472B6)
+val BrandBlue = Color(0xFF38BDF8)
 
-val AccentTeal = Color(0xFF2DD4BF)
-val OnAccentTeal = Color(0xFF062823)
-val AccentTealContainer = Color(0xFF123D38)
-val OnAccentTealContainer = Color(0xFFCCFBF1)
+// Platform signature accents
+val InstagramPink = Color(0xFFE84A8A)
+val YouTubeRed = Color(0xFFFF3B5C)
 
-val AccentRose = Color(0xFFF472B6)
-val OnAccentRose = Color(0xFF360E24)
-val AccentRoseContainer = Color(0xFF4D1936)
+// Semantic Material 3 mappings (kept compatible with existing onboarding components)
+val AccentIndigo = BrandViolet
+val OnAccentIndigo = Color(0xFF0D0821)
+val AccentIndigoContainer = Color(0xFF261E4A)
+val OnAccentIndigoContainer = Color(0xFFE9DFFF)
+
+val AccentTeal = BrandBlue
+val OnAccentTeal = Color(0xFF061E2E)
+val AccentTealContainer = Color(0xFF122C47)
+val OnAccentTealContainer = Color(0xFFD0EEFF)
+
+val AccentRose = BrandPink
+val OnAccentRose = Color(0xFF360B22)
+val AccentRoseContainer = Color(0xFF471838)
 val OnAccentRoseContainer = Color(0xFFFCE7F3)
 
 val ErrorCoral = Color(0xFFF87171)

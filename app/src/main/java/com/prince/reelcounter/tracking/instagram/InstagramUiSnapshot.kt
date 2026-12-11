@@ -50,6 +50,9 @@ class InstagramReelStateMachine {
     var state: InstagramSessionState = InstagramSessionState()
         private set
 
+    val isActivelyViewing: Boolean
+        get() = state.isInReelsViewer && !state.isBottomSheetOpen
+
     fun processSnapshot(snapshot: InstagramUiSnapshot): DetectedReelSignal? {
         if (!snapshot.isReelsViewerActive) {
             state = InstagramSessionState()

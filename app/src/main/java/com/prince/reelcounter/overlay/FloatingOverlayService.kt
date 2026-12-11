@@ -1,20 +1,29 @@
 package com.prince.reelcounter.overlay
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import com.prince.reelcounter.MainActivity
 import com.prince.reelcounter.R
 import com.prince.reelcounter.ReelCounterApplication
@@ -25,32 +34,80 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /**
- * Foreground [Service] hosting the draggable minimal floating eye overlay and
- * streaming today's reel count from [com.prince.reelcounter.data.repository.ReelEventRepository].
+ * Foreground [Service] hosting the draggable floating brain overlay, streaming today's
+ * reel counts and Stage 1 watch-time durations, and showing/hiding the overlay window
+ * based on [OverlayVisibilityController.shouldShowOverlay].
  */
 class FloatingOverlayService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var windowManager: WindowManager? = null
     private var overlayView: FloatingOverlayView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
-    private var countJob: Job? = null
+    private var dataJob: Job? = null
+    private var visibilityJob: Job? = null
 
-    private var dragOriginX = 0
-    private var dragOriginY = 0
-    private var accumulatedDx = 0
-    private var accumulatedDy = 0
+    private var savedOverlayX = 0
+    private var savedOverlayY = 0
+    private var hasInitializedPosition = false
+
+    private var exactDragX = 0f
+    private var exactDragY = 0f
+
+    private var latestUiState: OverlayUiState = OverlayUiState()
+    private var lastObservedDate: LocalDate? = null
+    private var isScreenReceiverRegistered = false
+
+    private val midnightRunnable = Runnable {
+        handleSystemClockOrDateChange()
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val visController = (application as? ReelCounterApplication)
+                ?.container
+                ?.overlayVisibilityController as? DefaultOverlayVisibilityController ?: return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF, Intent.ACTION_SHUTDOWN -> {
+                    visController.setScreenUnlocked(false)
+                }
+                Intent.ACTION_USER_PRESENT, Intent.ACTION_SCREEN_ON -> {
+                    visController.setScreenUnlocked(isDeviceInteractiveAndUnlocked())
+                    handleSystemClockOrDateChange()
+                }
+                Intent.ACTION_DATE_CHANGED,
+                Intent.ACTION_TIME_CHANGED,
+                Intent.ACTION_TIMEZONE_CHANGED -> {
+                    handleSystemClockOrDateChange()
+                }
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        // Defensive cleanup in case an earlier service instance was terminated abruptly.
+        detachOverlay()
+        if (!hasInitializedPosition) {
+            val bounds = usableScreenBounds()
+            savedOverlayX = (bounds.left + dpToPx(20f)).coerceAtLeast(bounds.left)
+            savedOverlayY = (bounds.top + dpToPx(96f)).coerceAtLeast(bounds.top)
+            hasInitializedPosition = true
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -60,16 +117,23 @@ class FloatingOverlayService : Service() {
         }
 
         startForegroundNotification()
-        attachOverlayIfNeeded()
-        observeTodayCount()
+        registerScreenReceiverIfNeeded()
+        scheduleNextMidnightCheck()
+        observeTodayData()
+        observeOverlayVisibility()
         setOverlayRunning(true)
+        (application as? ReelCounterApplication)?.container?.systemTimeChangeSource?.notifyTimeChange()
 
         return START_STICKY
     }
 
     override fun onDestroy() {
-        countJob?.cancel()
-        countJob = null
+        mainHandler.removeCallbacks(midnightRunnable)
+        unregisterScreenReceiverIfNeeded()
+        visibilityJob?.cancel()
+        visibilityJob = null
+        dataJob?.cancel()
+        dataJob = null
         detachOverlay()
         setOverlayRunning(false)
         serviceScope.cancel()
@@ -89,9 +153,9 @@ class FloatingOverlayService : Service() {
         )
 
         val notification = Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_eye_notification)
+            .setSmallIcon(R.drawable.ic_brain_notification)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("Floating counter active")
+            .setContentText("Floating brain counter active")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
@@ -118,78 +182,268 @@ class FloatingOverlayService : Service() {
             "Floating Overlay",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps the minimal floating reel counter visible over other apps"
+            description = "Keeps the floating brain reel counter ready over supported apps"
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
     }
 
+    private fun observeOverlayVisibility() {
+        if (visibilityJob?.isActive == true) return
+        val container = (application as ReelCounterApplication).container
+        (container.overlayVisibilityController as? DefaultOverlayVisibilityController)
+            ?.setScreenUnlocked(isDeviceInteractiveAndUnlocked())
+
+        visibilityJob = serviceScope.launch {
+            container.overlayVisibilityController.shouldShowOverlay.collectLatest { shouldShow ->
+                if (shouldShow && Settings.canDrawOverlays(this@FloatingOverlayService)) {
+                    val currentLocalDate = LocalDate.now()
+                    if (lastObservedDate != null && lastObservedDate != currentLocalDate) {
+                        // Date rolled over while overlay was hidden; reset cached state immediately
+                        // so yesterday's count never flashes before today's Room query emits.
+                        lastObservedDate = currentLocalDate
+                        latestUiState = OverlayUiState(localDate = currentLocalDate)
+                        container.systemTimeChangeSource.notifyTimeChange()
+                    }
+                    attachOverlayIfNeeded()
+                } else {
+                    detachOverlay()
+                }
+            }
+        }
+    }
+
+    private fun observeTodayData() {
+        if (dataJob?.isActive == true) return
+        val container = (application as ReelCounterApplication).container
+        dataJob = serviceScope.launch {
+            combine(
+                container.reelEventRepository.observeCountForPeriod(StatsPeriod.TODAY),
+                container.reelEventRepository.observeAppCountsForPeriod(StatsPeriod.TODAY),
+                container.watchTimeRepository.observeTotalDurationForPeriod(StatsPeriod.TODAY),
+                container.timeRangeCalculator.observeRangeFor(
+                    StatsPeriod.TODAY,
+                    container.systemTimeChangeSource.timeChanges
+                )
+            ) { todayCount, appCountsToday, todayWatchDurationMillis, todayRange ->
+                val stateDate = if (todayRange != null) {
+                    Instant.ofEpochMilli(todayRange.startInclusiveMillis)
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate()
+                } else {
+                    LocalDate.now()
+                }
+                WatchTimeFormatter.fromTodayData(
+                    todayCount = todayCount,
+                    appCountsToday = appCountsToday,
+                    todayWatchDurationMillis = todayWatchDurationMillis,
+                    localDate = stateDate
+                )
+            }.collectLatest { state ->
+                val previousDate = lastObservedDate
+                val dateRolledOver = previousDate != null && previousDate != state.localDate
+                lastObservedDate = state.localDate
+                latestUiState = state
+
+                if (dateRolledOver) {
+                    scheduleNextMidnightCheck()
+                    if (overlayView != null) {
+                        // Detach the old day's WindowManager view and attach a fresh single instance.
+                        refreshOverlayAfterMidnight()
+                        return@collectLatest
+                    }
+                }
+                overlayView?.updateState(state)
+            }
+        }
+    }
+
     private fun attachOverlayIfNeeded() {
-        if (overlayView != null) return
+        val trackedView = activeProcessOverlayView?.get()
+        if (overlayView != null && overlayView === trackedView && overlayView?.isAttachedToWindow == true) {
+            overlayView?.updateState(latestUiState)
+            return
+        }
+        if (overlayView != null || trackedView != null) {
+            detachOverlay()
+        }
 
         val wm = windowManager ?: return
+        val bounds = usableScreenBounds()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            BASE_OVERLAY_FLAGS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dpToPx(20f)
-            y = dpToPx(120f)
+            val maxInitX = (bounds.right - dpToPx(84f)).coerceAtLeast(bounds.left)
+            val maxInitY = (bounds.bottom - dpToPx(56f)).coerceAtLeast(bounds.top)
+            x = savedOverlayX.coerceIn(bounds.left, maxInitX)
+            y = savedOverlayY.coerceIn(bounds.top, maxInitY)
         }
+        savedOverlayX = params.x
+        savedOverlayY = params.y
 
         val view = FloatingOverlayView(
             context = this,
             onDragStart = {
                 val currentParams = layoutParams ?: return@FloatingOverlayView
-                dragOriginX = currentParams.x
-                dragOriginY = currentParams.y
-                accumulatedDx = 0
-                accumulatedDy = 0
+                exactDragX = currentParams.x.toFloat()
+                exactDragY = currentParams.y.toFloat()
             },
             onDragDelta = { dx, dy ->
                 val currentParams = layoutParams ?: return@FloatingOverlayView
                 val attachedView = overlayView ?: return@FloatingOverlayView
-                accumulatedDx += dx
-                accumulatedDy += dy
+                val dragBounds = usableScreenBounds()
+                val viewW = attachedView.width.coerceAtLeast(dpToPx(64f))
+                val viewH = attachedView.height.coerceAtLeast(dpToPx(48f))
+                val maxX = (dragBounds.right - viewW).coerceAtLeast(dragBounds.left)
+                val maxY = (dragBounds.bottom - viewH).coerceAtLeast(dragBounds.top)
 
-                val (screenW, screenH) = currentScreenBounds()
-                val maxX = (screenW - attachedView.width).coerceAtLeast(0)
-                val maxY = (screenH - attachedView.height).coerceAtLeast(0)
+                exactDragX = (exactDragX + dx).coerceIn(dragBounds.left.toFloat(), maxX.toFloat())
+                exactDragY = (exactDragY + dy).coerceIn(dragBounds.top.toFloat(), maxY.toFloat())
 
-                currentParams.x = (dragOriginX + accumulatedDx).coerceIn(0, maxX)
-                currentParams.y = (dragOriginY + accumulatedDy).coerceIn(0, maxY)
-                wm.updateViewLayout(attachedView, currentParams)
+                currentParams.x = exactDragX.roundToInt()
+                currentParams.y = exactDragY.roundToInt()
+                savedOverlayX = currentParams.x
+                savedOverlayY = (currentParams.y + attachedView.currentPillTopOffset())
+                    .coerceIn(dragBounds.top, (dragBounds.bottom - dpToPx(48f)).coerceAtLeast(dragBounds.top))
+                updateViewLayoutSafely(wm, attachedView, currentParams)
+            },
+            onPanelVisibilityChanged = { isOpen ->
+                handlePanelVisibilityChanged(isOpen)
             }
         )
+        view.updateState(latestUiState)
 
-        layoutParams = params
-        overlayView = view
-        wm.addView(view, params)
+        val added = runCatching {
+            wm.addView(view, params)
+        }.isSuccess
+
+        if (added) {
+            layoutParams = params
+            overlayView = view
+            activeProcessOverlayView = WeakReference(view)
+        }
+    }
+
+    private fun refreshOverlayAfterMidnight() {
+        val controller = (application as? ReelCounterApplication)
+            ?.container
+            ?.overlayVisibilityController
+        val shouldShow = controller?.shouldShowOverlay?.value == true && Settings.canDrawOverlays(this)
+        detachOverlay()
+        if (shouldShow) {
+            attachOverlayIfNeeded()
+        }
+    }
+
+    private fun handlePanelVisibilityChanged(isOpen: Boolean) {
+        val wm = windowManager ?: return
+        val view = overlayView ?: return
+        val params = layoutParams ?: return
+
+        params.flags = if (isOpen) {
+            BASE_OVERLAY_FLAGS or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            BASE_OVERLAY_FLAGS
+        }
+
+        val bounds = usableScreenBounds()
+        if (isOpen) {
+            val usableHeight = (bounds.bottom - bounds.top).coerceAtLeast(1)
+            val preferAbove = savedOverlayY > (bounds.top + usableHeight * 0.55f)
+            view.setPanelAbove(preferAbove)
+            updateViewLayoutSafely(wm, view, params)
+            view.post {
+                val activeView = overlayView ?: return@post
+                val activeParams = layoutParams ?: return@post
+                if (!activeView.isPanelOpen || !activeView.isAttachedToWindow) return@post
+                val postBounds = usableScreenBounds()
+                val maxX = (postBounds.right - activeView.width).coerceAtLeast(postBounds.left)
+                val maxY = (postBounds.bottom - activeView.height).coerceAtLeast(postBounds.top)
+                val targetY = (savedOverlayY - activeView.currentPillTopOffset())
+                    .coerceIn(postBounds.top, maxY)
+                val clampedX = savedOverlayX.coerceIn(postBounds.left, maxX)
+                if (clampedX != activeParams.x || targetY != activeParams.y) {
+                    activeParams.x = clampedX
+                    activeParams.y = targetY
+                    updateViewLayoutSafely(wm, activeView, activeParams)
+                }
+            }
+        } else {
+            view.setPanelAbove(false)
+            params.x = savedOverlayX
+            params.y = savedOverlayY
+            updateViewLayoutSafely(wm, view, params)
+            view.post {
+                val activeView = overlayView ?: return@post
+                val activeParams = layoutParams ?: return@post
+                if (activeView.isPanelOpen || !activeView.isAttachedToWindow) return@post
+                val postBounds = usableScreenBounds()
+                val maxX = (postBounds.right - activeView.width).coerceAtLeast(postBounds.left)
+                val maxY = (postBounds.bottom - activeView.height).coerceAtLeast(postBounds.top)
+                activeParams.x = savedOverlayX.coerceIn(postBounds.left, maxX)
+                activeParams.y = savedOverlayY.coerceIn(postBounds.top, maxY)
+                savedOverlayX = activeParams.x
+                savedOverlayY = activeParams.y
+                updateViewLayoutSafely(wm, activeView, activeParams)
+            }
+        }
+    }
+
+    private fun updateViewLayoutSafely(
+        wm: WindowManager,
+        view: FloatingOverlayView,
+        params: WindowManager.LayoutParams
+    ) {
+        if (!view.isAttachedToWindow) return
+        runCatching {
+            wm.updateViewLayout(view, params)
+        }
     }
 
     private fun detachOverlay() {
-        val view = overlayView ?: return
-        val wm = windowManager
-        runCatching {
-            if (view.isAttachedToWindow) {
+        val wm = windowManager ?: (getSystemService(WINDOW_SERVICE) as? WindowManager)
+        val viewsToRemove = buildList {
+            overlayView?.let { add(it) }
+            activeProcessOverlayView?.get()?.let { stale ->
+                if (stale !== overlayView) add(stale)
+            }
+        }
+        viewsToRemove.forEach { view ->
+            view.removeCallbacks(null)
+            view.collapsePanelWithoutCallback()
+            runCatching {
                 wm?.removeViewImmediate(view)
             }
         }
         overlayView = null
         layoutParams = null
+        activeProcessOverlayView = null
     }
 
-    private fun observeTodayCount() {
-        if (countJob?.isActive == true) return
-        val repository = (application as ReelCounterApplication).container.reelEventRepository
-        countJob = serviceScope.launch {
-            repository.observeCountForPeriod(StatsPeriod.TODAY).collectLatest { todayCount ->
-                overlayView?.updateCount(todayCount)
-            }
-        }
+    private fun handleSystemClockOrDateChange() {
+        (application as? ReelCounterApplication)
+            ?.container
+            ?.systemTimeChangeSource
+            ?.notifyTimeChange()
+        scheduleNextMidnightCheck()
+    }
+
+    private fun scheduleNextMidnightCheck() {
+        mainHandler.removeCallbacks(midnightRunnable)
+        val zoneId = ZoneId.systemDefault()
+        val nowMillis = System.currentTimeMillis()
+        val nextMidnightMillis = LocalDate.now(zoneId)
+            .plusDays(1)
+            .atStartOfDay(zoneId)
+            .toInstant()
+            .toEpochMilli()
+        val delayMillis = (nextMidnightMillis - nowMillis).coerceAtLeast(1L) + 50L
+        mainHandler.postDelayed(midnightRunnable, delayMillis)
     }
 
     private fun setOverlayRunning(running: Boolean) {
@@ -199,17 +453,67 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    private fun currentScreenBounds(): Pair<Int, Int> {
-        val wm = windowManager ?: return 1080 to 1920
+    private fun registerScreenReceiverIfNeeded() {
+        if (isScreenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_SHUTDOWN)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        isScreenReceiverRegistered = true
+    }
+
+    private fun unregisterScreenReceiverIfNeeded() {
+        if (!isScreenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenReceiver) }
+        isScreenReceiverRegistered = false
+    }
+
+    private fun isDeviceInteractiveAndUnlocked(): Boolean {
+        val powerManager = getSystemService(PowerManager::class.java)
+        if (powerManager != null && !powerManager.isInteractive) return false
+        val keyguardManager = getSystemService(KeyguardManager::class.java)
+        if (keyguardManager != null && keyguardManager.isKeyguardLocked) return false
+        return true
+    }
+
+    private fun usableScreenBounds(): UsableScreenBounds {
+        val wm = windowManager ?: return UsableScreenBounds(0, 0, 1080, 1860)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = wm.currentWindowMetrics.bounds
-            bounds.width() to bounds.height()
+            // WindowManager lays out TYPE_APPLICATION_OVERLAY within the system-bars-inset parent frame,
+            // so mAttrs.x / mAttrs.y = 0 starts right below the status bar and above the nav bar.
+            val metrics = wm.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            val bounds = metrics.bounds
+            val usableW = (bounds.width() - insets.left - insets.right).coerceAtLeast(dpToPx(80f))
+            val usableH = (bounds.height() - insets.top - insets.bottom).coerceAtLeast(dpToPx(64f))
+            UsableScreenBounds(0, 0, usableW, usableH)
         } else {
             @Suppress("DEPRECATION")
             val metrics = DisplayMetrics().also { wm.defaultDisplay.getMetrics(it) }
-            metrics.widthPixels to metrics.heightPixels
+            val usableH = (metrics.heightPixels - dpToPx(56f)).coerceAtLeast(dpToPx(64f))
+            UsableScreenBounds(0, 0, metrics.widthPixels, usableH)
         }
     }
+
+    private data class UsableScreenBounds(
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int
+    )
 
     private fun dpToPx(dp: Float): Int {
         return TypedValue.applyDimension(
@@ -222,5 +526,9 @@ class FloatingOverlayService : Service() {
     private companion object {
         const val NOTIFICATION_CHANNEL_ID = "reel_counter_overlay_channel"
         const val NOTIFICATION_ID = 1001
+        const val BASE_OVERLAY_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+
+        @Volatile
+        private var activeProcessOverlayView: WeakReference<FloatingOverlayView>? = null
     }
 }
